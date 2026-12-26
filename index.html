@@ -754,7 +754,7 @@
     <div class="card" id="dataRetentionCard">
       <div class="card-title">6-Month Auto-Cleanup &amp; Local Backup</div>
       <p style="font-size:11px; color:var(--muted); margin-bottom:10px;">
-        Rolling 6-Month Window: Always keeps the latest 6 months active. Only data older than 6 months (7th month+) is backed up locally and cleared from Phone &amp; Google Sheet.
+        Rolling 6-Month Window: Always keeps the latest 6 months active. Only data older than 6 months (7th month+) is backed up locally and cleared from Phone &amp; Server.
       </p>
       <div id="retentionStatusBox" style="font-size:12px; margin-bottom:10px; padding:8px; background:#070b14; border:1px solid var(--border); border-radius:6px;"></div>
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
@@ -847,8 +847,13 @@
         if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
           return prefix + crypto.randomUUID().slice(0, 8);
         }
+        if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+          const a = new Uint8Array(4);
+          crypto.getRandomValues(a);
+          return prefix + Array.from(a).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
       } catch {}
-      return prefix + Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 6);
+      return prefix + Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 8);
     }
     let inactivityTimer = null;
     let syncIntervalId = null;
@@ -996,8 +1001,10 @@
           currentSession = data.session;
           completeLogin();
         } else {
-          document.getElementById('lockStatusMsg').innerText = data.message || "Invalid Password!";
-          showToast(data.message || "Invalid Password!");
+          let lmsg = data.message || "Invalid Password!";
+          if (!data.status && /jwt/i.test(String(lmsg))) lmsg = "Server setup: Supabase > Edge Functions > api > turn OFF 'Verify JWT' (" + lmsg + ")";
+          document.getElementById('lockStatusMsg').innerText = lmsg;
+          showToast(lmsg);
         }
       } catch (e) {
         showToast("Server unreachable — online login required.");
@@ -1008,6 +1015,17 @@
     }
 
     function completeLogin() {
+      try {
+        const prevUser = safeGetLS('app_last_user_v1', '');
+        if (currentSession && prevUser && prevUser !== currentSession.branchId) {
+          // bijo user login thayo: pela user no cache ane pending outbox ahiya vaparvo nahi
+          clients = []; trades = []; ledger = []; branches = [];
+          outboxQueue = [];
+          lastSyncRev = 0; lastPruneEpoch = 1; lastSyncDigest = '';
+          ['app_clients_v5', 'app_trades_v5', 'app_ledger_v1', 'app_branches_v7', 'app_outbox_v1', 'app_sync_rev_v1', 'app_prune_epoch_v1'].forEach(k => { try { localStorage.removeItem(k); } catch {} });
+        }
+        if (currentSession) safeSetLS('app_last_user_v1', currentSession.branchId);
+      } catch {}
       document.getElementById('pinInput').value = '';
       document.getElementById('lockStatusMsg').innerText = "Enter Password to unlock";
       document.getElementById('loginScreen').style.display = 'none';
@@ -1036,13 +1054,17 @@
       contractPrices = {};
       priceSources = {};
       contractPriceMeta = {};
-      outboxQueue = [];
       lastSyncDigest = '';
       lastSyncRev = 0;
       lastPruneEpoch = 1;
       try {
-        ['app_session_token_v1', 'app_clients_v5', 'app_trades_v5', 'app_ledger_v1', 'app_branches_v7', 'app_custom_scripts_v1', 'app_live_prices_v1', 'app_contract_prices_v1', 'app_contract_price_meta_v1', 'app_outbox_v1', 'app_sync_rev_v1', 'app_prune_epoch_v1'].forEach(k => localStorage.removeItem(k));
+        ['app_session_token_v1', 'app_clients_v5', 'app_trades_v5', 'app_ledger_v1', 'app_branches_v7', 'app_custom_scripts_v1', 'app_live_prices_v1', 'app_contract_prices_v1', 'app_contract_price_meta_v1', 'app_sync_rev_v1', 'app_prune_epoch_v1'].forEach(k => localStorage.removeItem(k));
+        // Server par na gayela (offline) trades/ledger gumavva na joiye: outbox khali hoy to j kadhvo
+        if (outboxQueue.length === 0) localStorage.removeItem('app_outbox_v1');
       } catch {}
+      if (outboxQueue.length > 0) {
+        setTimeout(() => showToast(`${outboxQueue.length} pending entries saved - login again to send`), 300);
+      }
       ['orderModal','editTradeModal','deleteModal','reqCancelModal','removeClientModal','billPreviewModal','setCmpModal','pruneDataModal','appConfirmModal','editBranchModal'].forEach(mid => {
         const mel = document.getElementById(mid);
         if (mel) mel.style.display = 'none';
@@ -1100,12 +1122,31 @@
 
     function enqueueOutbox(payload, localType, localRecord) {
       outboxQueue.push({
-        qid: "Q_" + crypto.randomUUID().slice(0, 8),
+        qid: generateShortId("Q_"),
         payload,
         localType,
         localRecord
       });
       saveOutbox();
+    }
+
+    // Offline vakhte banelo client server par navo ID pame chhe: temp ID ni badhi jagya e asli ID mukvo
+    function remapTempClient(item, data) {
+      const rec = item.localRecord || {};
+      const tempId = rec.id;
+      const realId = data.clientId;
+      if (!tempId || tempId === realId) return;
+      clients = clients.filter(c => c.id !== tempId);
+      if (!clients.some(c => c.id === realId)) {
+        clients.push({ ...rec, id: realId, branch: data.branch || rec.branch });
+      }
+      trades.forEach(t => { if (t.clientId === tempId) t.clientId = realId; });
+      ledger.forEach(l => { if (l.clientId === tempId) l.clientId = realId; });
+      outboxQueue.forEach(q => {
+        if (q.payload && q.payload.clientId === tempId) q.payload.clientId = realId;
+        if (q.localRecord && q.localRecord.clientId === tempId) q.localRecord.clientId = realId;
+      });
+      saveState();
     }
 
     async function flushOutbox() {
@@ -1120,6 +1161,7 @@
           return false;
         }
         if (res.ok || res.duplicateOk) {
+          if (res.ok && item.localType === 'client' && res.data && res.data.clientId) remapTempClient(item, res.data);
           outboxQueue.shift();
           saveOutbox();
         } else if (res.offline) {
@@ -1166,6 +1208,20 @@
       }
     }
 
+    // Phone ma pehla thi dekhai jata (optimistic) badlav: server na kahe/offline hoy to server thi pacho full sync karine sudhari levo
+    const OPTIMISTIC_ACTIONS = new Set(['update_client', 'save_script', 'save_contract_rate', 'cancel_trade']);
+    function removeLocalRecord(localType, rec) {
+      if (!rec) return;
+      if (localType === 'trade') trades = trades.filter(t => t.id !== rec.id);
+      else if (localType === 'ledger') ledger = ledger.filter(l => l.id !== rec.id);
+      else if (localType === 'client') clients = clients.filter(c => c.id !== rec.id);
+      saveState();
+    }
+    function forceFullResync() {
+      lastSyncRev = 0;
+      safeSetLS('app_sync_rev_v1', '0');
+    }
+
     async function syncToGoogleSheet(payload, localType = null, localRecord = null) {
       const res = await postToServerRaw(payload, false);
       if (res.aborted) return false;
@@ -1178,17 +1234,33 @@
         if (outboxQueue.length === 0) setSyncBadge('ok', 'Synced');
         return res.data || true;
       }
+      // Trade/ledger ID server par pehla thi chhe = pehla j save thai gayu (retry), saru gano
+      if (res.duplicate && (payload.action === 'add_trade' || payload.action === 'add_ledger')) {
+        if (outboxQueue.length === 0) setSyncBadge('ok', 'Synced');
+        return true;
+      }
+      const optimistic = OPTIMISTIC_ACTIONS.has(payload.action) && !payload.adminPin;
       if (res.offline) {
         if (localType && localRecord) {
           enqueueOutbox(payload, localType, localRecord);
           showToast(`Offline: saved locally (Pending ${outboxQueue.length})`);
         } else {
+          if (optimistic) forceFullResync();
           setSyncBadge('warn', outboxQueue.length > 0 ? `Pending (${outboxQueue.length})` : 'Offline');
-          showToast('Offline: could not reach server.');
+          showToast('Offline: could not reach server — change not saved.');
         }
         return false;
       }
-      setSyncBadge('err', 'Script Error');
+      // Server e nakari didhu: phone ma dekhata badlav pacha kadhvo
+      if (localType && localRecord) {
+        removeLocalRecord(localType, localRecord);
+        renderAll();
+      }
+      if ((localType && localRecord) || optimistic) {
+        forceFullResync();
+        setTimeout(() => syncFromGoogleSheet(false), 300);
+      }
+      setSyncBadge('err', 'Server Error');
       showToast('Server Error: ' + (res.message || 'Failed'));
       return false;
     }
@@ -1197,7 +1269,7 @@
       if (!GOOGLE_SCRIPT_URL || !currentSession || isSyncing) return;
       isSyncing = true;
       setSyncBadge('warn', outboxQueue.length > 0 ? `Pending (${outboxQueue.length})` : 'Syncing...');
-      if (manual) showToast("Syncing with Google Sheet...");
+      if (manual) showToast("Syncing with server...");
 
       try {
         await flushOutbox();
@@ -1362,14 +1434,14 @@
           showToast('Session expired — please login again.');
           logout();
         } else {
-          setSyncBadge('err', 'Script Error');
-          if (manual) showToast('Script Error: ' + (data.message || 'Unknown server error'));
+          setSyncBadge('err', 'Server Error');
+          if (manual) showToast('Server Error: ' + (data.message || 'Unknown server error'));
         }
       } catch (e) {
         if (!currentSession) return;
         const isTimeout = e && e.name === 'AbortError';
         setSyncBadge('warn', outboxQueue.length > 0 ? `Pending (${outboxQueue.length})` : 'Offline/Cached');
-        if (manual) showToast(isTimeout ? 'Network Timeout (25s) — Offline' : 'Offline — cannot reach Google Sheet');
+        if (manual) showToast(isTimeout ? 'Network Timeout (25s) — Offline' : 'Offline — cannot reach server');
       } finally {
         isSyncing = false;
       }
@@ -1672,7 +1744,7 @@
           if (src === 'CASH_FALLBACK') {
             showToast(`${contract}: NSE Futures unavailable — showing Cash Price ₹${Number(data.price).toFixed(2)}`);
           } else {
-            showToast(`${contract} (${src === 'NSE_FUT' ? 'NSE FUT' : 'Sheet FUT'}): ₹${Number(data.price).toFixed(2)}`);
+            showToast(`${contract} (${src === 'NSE_FUT' ? 'NSE FUT' : (src === 'MANUAL_FUT' ? 'Manual FUT' : 'Saved FUT')}): ₹${Number(data.price).toFixed(2)}`);
           }
         } else {
           showToast(`Live rate unavailable for ${contract}`);
@@ -2304,7 +2376,7 @@
       const now = new Date();
       const dateStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
       const entry = {
-        id: "LED_" + crypto.randomUUID().slice(0, 8),
+        id: generateShortId("LED_"),
         date: dateStr,
         clientId: client.id,
         clientName: client.name,
@@ -4054,7 +4126,7 @@
       if (oldTrades.length === 0 && oldLedger.length === 0) {
         return showToast("No data older than 6 months to delete.");
       }
-      document.getElementById('pruneModalInfo').innerText = `This will download a local JSON backup first, then permanently delete ${oldTrades.length} trade(s) and ${oldLedger.length} ledger entry(s) older than ${new Date(cutoff).toLocaleDateString('en-IN')} from Phone & Google Sheet.`;
+      document.getElementById('pruneModalInfo').innerText = `This will download a local JSON backup first, then permanently delete ${oldTrades.length} trade(s) and ${oldLedger.length} ledger entry(s) older than ${new Date(cutoff).toLocaleDateString('en-IN')} from Phone & Server.`;
       document.getElementById('pruneAdminPin').value = '';
       document.getElementById('pruneDataModal').style.display = 'flex';
     }
