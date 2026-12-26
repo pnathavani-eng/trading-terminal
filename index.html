@@ -694,8 +694,8 @@
           <input type="text" id="newBranchOperator" placeholder="e.g. Rameshbhai">
         </div>
         <div>
-          <label>Branch Login Password (min 8 chars)</label>
-          <input type="password" id="newBranchPin" placeholder="e.g. Morbi@2026">
+          <label>Branch Login Password (min 8: capital + small letter + number)</label>
+          <input type="password" id="newBranchPin" placeholder="Min 8: capital + small + number">
         </div>
         <div class="full-width">
           <label>Sub-Broker Share (%)</label>
@@ -735,9 +735,9 @@
           <input type="password" id="oldBranchPinUpdate" placeholder="Enter current password">
         </div>
         <div class="full-width">
-          <label>New Strong Password (min 8 characters)</label>
+          <label>New Password (min 8: capital + small letter + number)</label>
           <div class="price-row">
-            <input type="password" id="newBranchPinUpdate" placeholder="e.g. Rajkot@2026#" oninput="checkPassStrength()">
+            <input type="password" id="newBranchPinUpdate" placeholder="Min 8: capital + small + number" oninput="checkPassStrength()">
             <button type="button" class="btn-mini" onclick="togglePassVis('newBranchPinUpdate', this)">Show</button>
           </div>
           <small id="passStrengthMsg" style="font-size:10px; color:var(--muted); display:block; margin-top:4px;"></small>
@@ -785,7 +785,7 @@
       <button class="btn btn-primary" onclick="addCustomScript()">Add / Update F&O Script</button>
 
       <div style="margin-top:14px;">
-        <label>Search & Remove Script from Terminal</label>
+        <label>Search & Remove Script from Terminal <span id="scriptCount" style="color:var(--amber);"></span></label>
         <div class="price-row">
           <input type="text" id="scriptFilterInput" placeholder="Type symbol to filter (e.g. ABB)" oninput="renderScriptsManager()">
         </div>
@@ -2036,11 +2036,11 @@
       const allStocks = Array.from(stockMap.values()).sort((a, b) => a.name.localeCompare(b.name));
       let matched = [];
       if (!input) {
-        matched = allStocks.slice(0, 40);
+        matched = allStocks.slice(0, 400);
       } else {
         const starts = allStocks.filter(s => s.name.startsWith(input));
         const contains = allStocks.filter(s => !s.name.startsWith(input) && s.name.includes(input));
-        matched = [...starts, ...contains].slice(0, 40);
+        matched = [...starts, ...contains].slice(0, 400);
       }
 
       if (matched.length > 0) {
@@ -3979,7 +3979,7 @@
 
       if (!name) return showToast("Enter branch name!");
       if (!/^[A-Z]{1,3}$/.test(prefix)) return showToast("Enter a 1-3 letter Prefix (e.g. M, T)!");
-      if (pin.length < 8) return showToast("Branch password must be at least 8 characters!");
+      if (!isStrongPass(pin)) return showToast("Password: min 8 characters with capital letter, small letter and number!");
 
       const branchId = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || ('br_' + Date.now());
       if (branches.some(b => b.id === branchId)) return showToast("Branch already exists!");
@@ -4017,24 +4017,25 @@
       }
     }
 
+    function isStrongPass(v) {
+      const x = String(v || '');
+      return x.length >= 8 && /[A-Z]/.test(x) && /[a-z]/.test(x) && /[0-9]/.test(x);
+    }
+
     function checkPassStrength() {
       const val = document.getElementById('newBranchPinUpdate').value;
       const msg = document.getElementById('passStrengthMsg');
       if (!val) { msg.innerText = ''; return; }
-      let score = 0;
-      if (val.length >= 8) score++;
-      if (/[A-Z]/.test(val) && /[a-z]/.test(val)) score++;
-      if (/[0-9]/.test(val)) score++;
-      if (/[^A-Za-z0-9]/.test(val)) score++;
-
-      if (score >= 3 && val.length >= 8) {
-        msg.innerText = 'Strength: Strong';
+      const miss = [];
+      if (val.length < 8) miss.push('8 characters');
+      if (!/[A-Z]/.test(val)) miss.push('capital letter');
+      if (!/[a-z]/.test(val)) miss.push('small letter');
+      if (!/[0-9]/.test(val)) miss.push('number');
+      if (miss.length === 0) {
+        msg.innerText = 'Password OK';
         msg.style.color = '#10b981';
-      } else if (val.length >= 8) {
-        msg.innerText = 'Strength: Medium (add uppercase/symbols for stronger security)';
-        msg.style.color = '#f59e0b';
       } else {
-        msg.innerText = 'Minimum 8 characters required';
+        msg.innerText = 'Still needed: ' + miss.join(', ');
         msg.style.color = '#ef4444';
       }
     }
@@ -4165,7 +4166,9 @@
       if (!tbody) return;
       const q = (document.getElementById('scriptFilterInput').value || '').trim().toUpperCase();
       const all = Array.from(stockMap.values()).sort((a, b) => a.name.localeCompare(b.name));
-      const list = (q ? all.filter(s => s.name.includes(q)) : all).slice(0, 40);
+      const list = (q ? all.filter(s => s.name.includes(q)) : all);
+      const cntEl = document.getElementById('scriptCount');
+      if (cntEl) cntEl.innerText = '(' + list.length + ' / ' + all.length + ')';
       tbody.innerHTML = list.map(s => `
         <tr>
           <td><b>${escapeHtml(s.name)}</b> <small style="color:var(--muted);">(${s.lot})</small>${s.lotChanged ? ` <span class="amber" style="font-size:10px; font-weight:700;">Lot Changed: ${s.prevLot}→${s.lot}</span>` : ''}</td>
@@ -4213,7 +4216,7 @@
       const confirmPin = document.getElementById('confirmBranchPinUpdate').value.trim();
 
       if (!oldPin) return showToast("Enter current / old password!");
-      if (newPin.length < 8) return showToast("New password must be at least 8 characters!");
+      if (!isStrongPass(newPin)) return showToast("Password: min 8 characters with capital letter, small letter and number!");
       if (newPin !== confirmPin) return showToast("Passwords do not match!");
 
       const ok = await syncToGoogleSheet({
