@@ -212,7 +212,7 @@
 
 
   <!-- Prune Old Data Modal -->
-    <div id="editBranchModal" class="modal" style="z-index:10040;">
+    <div id="editBranchModal" class="modal-backdrop" style="display:none; z-index:10040;">
     <div class="modal-card">
       <div class="card-title">Edit Branch Share %</div>
       <div id="editBranchLabel" style="font-size:12px; color:var(--muted); margin-bottom:10px;"></div>
@@ -225,7 +225,7 @@
     </div>
   </div>
 
-  <div id="appConfirmModal" class="modal" style="z-index:10050;">
+  <div id="appConfirmModal" class="modal-backdrop" style="display:none; z-index:100001;">
     <div class="modal-card">
       <div class="card-title" id="appConfirmTitle">Confirm Action</div>
       <div id="appConfirmMsg" style="font-size:12px; color:var(--text); margin-bottom:14px; white-space:pre-line; line-height:1.5;"></div>
@@ -451,23 +451,7 @@
 
   <!-- V2 TAB: Orders -->
   <div id="ordersTab" class="tab-content" style="display:none;">
-    <div class="card">
-      <div class="card-title"><span>Limit / Stop-loss Order</span><small style="color:var(--muted); font-weight:normal;">Fakt aaj mate · 15:30 e expire</small></div>
-      <div class="form-grid">
-        <div class="full-width"><label>Client</label><select id="v2OrdClient"></select></div>
-        <div class="full-width"><label>Stock</label><input type="text" id="v2OrdStock" list="v2StockList" placeholder="RELIANCE" autocomplete="off" oninput="v2OrdUpdateInfo()"><datalist id="v2StockList"></datalist></div>
-        <div><label>Expiry</label><select id="v2OrdExp" onchange="v2OrdUpdateInfo()"><option value="CURRENT">Current</option><option value="NEXT">Next</option></select></div>
-        <div><label>Side</label><select id="v2OrdSide" onchange="v2OrdUpdateInfo()"><option value="BUY">BUY</option><option value="SELL">SELL</option></select></div>
-        <div><label>Quantity</label><input type="number" id="v2OrdQty" min="1" step="1"></div>
-        <div><label>Trigger Price</label><input type="number" id="v2OrdPrice" step="0.05" min="0.05" oninput="v2OrdUpdateInfo()"></div>
-      </div>
-      <div id="v2OrdInfo" style="margin-top:10px; font-size:12px; background:#070b14; border:1px solid var(--border); border-radius:6px; padding:8px;"></div>
-      <div style="font-size:10px; color:var(--muted); margin-top:6px;">Niyam: bhav Day High + 0.10 thi upar athva Day Low - 0.10 thi niche j (Limit ane Stop-loss banne). Touch thaye Alert aavshe, tame Confirm karso; trade order na j bhave thase.</div>
-      <div style="display:flex; gap:8px; margin-top:10px;">
-        <button class="btn-mini" onclick="v2OrdRefresh(false)">Refresh High/Low</button>
-        <button class="btn btn-primary" style="margin-top:0;" onclick="v2PlaceOrder()">Place Order</button>
-      </div>
-    </div>
+    <div style="font-size:11px; color:var(--muted); margin-bottom:8px;">Naya Limit/SL order Watchlist ma script par click karine, athva Trading Terminal ma "Limit / Stop-loss Order" thi muko.</div>
     <div class="card">
       <div class="card-title"><span>Order Book</span>
         <select id="v2OrdFilter" style="width:auto;" onchange="v2RenderOrders()"><option value="ACTIVE">Active</option><option value="ALL">All</option><option value="EXECUTED">Executed</option><option value="CANCELLED">Cancelled</option><option value="EXPIRED">Expired</option></select>
@@ -479,12 +463,13 @@
   <!-- V2 TAB: Watchlist -->
   <div id="watchTab" class="tab-content" style="display:none;">
     <div class="card">
-      <div class="card-title"><span>Watchlist</span>
-        <div style="display:flex; gap:6px;"><select id="v2WatchMonth" style="width:auto;" onchange="renderAll()"><option value="CURRENT">Current</option><option value="NEXT">Next</option></select>
-        <button class="btn-mini" onclick="v2WatchRefresh()">Refresh</button></div></div>
-      <div class="price-row" style="margin-bottom:8px;"><input type="text" id="v2WatchInput" list="v2StockList" placeholder="Script (e.g. TCS)" autocomplete="off"><button class="btn-mini" onclick="v2WatchAdd()">Add</button></div>
-      <div class="table-wrap"><table><thead><tr><th>Script</th><th>LTP</th><th>Chg%</th><th>High</th><th>Low</th><th>Action</th></tr></thead><tbody id="v2WatchBody"></tbody></table></div>
-      <div style="font-size:10px; color:var(--muted); margin-top:6px;">Bhav server par darek ~2 minute e update thay chhe.</div>
+      <div class="card-title"><span>Watchlist</span><button class="btn-mini" onclick="v2WatchRefresh()">Refresh</button></div>
+      <div class="search-container" style="margin-bottom:8px;">
+        <input type="text" id="v2WatchInput" placeholder="Script shodho (2 akshar lakho, e.g. TC)" autocomplete="off" oninput="v2WatchSuggest()">
+        <div id="v2WatchSug" class="search-results"></div>
+      </div>
+      <div class="table-wrap"><table style="min-width:100%;"><thead><tr><th>Script</th><th>LTP <span id="v2WatchExpLbl" style="font-weight:normal;"></span></th><th>Chg%</th></tr></thead><tbody id="v2WatchBody"></tbody></table></div>
+      <div style="font-size:10px; color:var(--muted); margin-top:6px;">Script par click karo: Buy/Sell/Limit/SL tya j khule. Bhav server par ~2 minute e update thay chhe.</div>
     </div>
   </div>
 
@@ -4934,7 +4919,7 @@ function v2OrdContract() {
   return { sym, contract: sym + ' ' + e.monthCode + ' FUT', expiry: e.formatted };
 }
 
-function v2OpenOrderForm(o) {
+function v2OpenOrderFormOld(o) {
   switchTab('ordersTab');
   v2FillClientSelect();
   if (o.clientId) document.getElementById('v2OrdClient').value = o.clientId;
@@ -4991,23 +4976,11 @@ async function v2OrdRefresh(silent) {
   return d;
 }
 
-async function v2PlaceOrder() {
-  if (!currentSession) return;
+async function v2PlaceOrderCore(client, c, side, qty, price) {
   if (!v2MarketOpen()) return showToast('Bazar band chhe: order fakt 09:15–15:30 (Som–Shukra) ma mukay.');
-  const cid = document.getElementById('v2OrdClient').value;
-  const client = clients.find(c => c.id === cid);
-  if (!client) return showToast('Client chuno.');
-  const c = v2OrdContract();
-  if (!c) return showToast('Valid F&O stock chuno.');
-  const side = document.getElementById('v2OrdSide').value;
-  const qty = parseInt(document.getElementById('v2OrdQty').value, 10) || 0;
-  const price = Number((parseFloat(document.getElementById('v2OrdPrice').value) || 0).toFixed(2));
-  if (qty <= 0) return showToast('Quantity 0 thi vadhare joiye.');
-  if (price <= 0) return showToast('Trigger price lakho.');
   const q = await v2FetchQuote(c.contract, false);
   if (!q) return;
-  if (q.source !== 'NSE_FUT') return showToast('NSE Futures bhav nathi (' + (q.source || '?') + '). Limit/SL order mate Futures bhav jaruri (FutProxy setup).');
-  v2OrdUpdateInfo();
+  if (q.source !== 'NSE_FUT') return showToast('NSE Futures bhav nathi (' + (q.source || '?') + '). Limit/SL mate Futures bhav jaruri.');
   const r = v2Classify(c.contract, side, price);
   if (r.err) return showToast(r.err);
   const ok = await askConfirmModal(client.id + ' - ' + client.name + '\n' + c.contract + '\n' + side + ' ' + qty + ' @ ₹' + price.toFixed(2) + '\n' + r.kind + ' · aaj 15:30 sudhi', 'Order Confirm');
@@ -5016,13 +4989,10 @@ async function v2PlaceOrder() {
   if (!res) return;
   if (res.ok) {
     showToast('Order mukayo: ' + (res.data.kind || r.kind) + ' ' + side + ' ' + qty + ' @ ₹' + price.toFixed(2));
-    document.getElementById('v2OrdPrice').value = '';
-    window._v2OrdHint = '';
-    v2OrdUpdateInfo();
     v2SyncSoon();
-  } else {
-    showToast(res.message || 'Order mukay nahi.');
+    return true;
   }
+  showToast(res.message || 'Order mukay nahi.');
 }
 
 // ---------- Order book ----------
@@ -5212,23 +5182,153 @@ async function v2SettleConfirm() {
   }
 }
 
-// ---------- Watchlist ----------
-function v2WatchMonthContract(sym) {
-  const e = document.getElementById('v2WatchMonth').value === 'NEXT' ? nextExp : currentExp;
-  return sym + ' ' + e.monthCode + ' FUT';
+// ---------- Trade box (Watchlist + modal) ----------
+let v2WatchOpen = null;
+const v2Box = {};
+
+function v2ExpFmt(type) { return type === 'NEXT' ? nextExp : currentExp; }
+function v2BoxContract(p) {
+  const st = v2Box[p];
+  const e = v2ExpFmt(st.exp);
+  return { sym: st.sym, contract: st.sym + ' ' + e.monthCode + ' FUT', expiry: e.formatted };
 }
+
+function v2BoxHtml(p, st) {
+  v2Box[p] = st;
+  const vis = getVisibleClients();
+  const opts = vis.map(c => '<option value="' + escapeHtml(c.id) + '"' + (c.id === st.clientId ? ' selected' : '') + '>' + escapeHtml(c.id) + ' - ' + escapeHtml(c.name) + '</option>').join('');
+  const lot = stockMap.get(st.sym) ? stockMap.get(st.sym).lot : '';
+  return '<div id="' + p + 'Wrap" data-sym="' + escapeHtml(st.sym) + '" style="background:#070b14; border:1px solid var(--border); border-radius:8px; padding:10px; margin:4px 0;">' +
+    '<div style="font-weight:700; color:#38bdf8; margin-bottom:4px;">' + escapeHtml(st.sym) + '</div>' +
+    '<div id="' + p + 'Info" style="font-size:12px; margin-bottom:8px;"></div>' +
+    '<label>Client</label><select id="' + p + 'Client">' + (opts || '<option value="">-- No Active Clients --</option>') + '</select>' +
+    '<label style="margin-top:8px;">Expiry</label><div class="expiry-toggle">' +
+    '<div class="exp-pill' + (st.exp === 'CURRENT' ? ' active' : '') + '" id="' + p + 'ExpCURRENT" onclick="v2BoxSet(\'' + p + '\',\'exp\',\'CURRENT\')">' + currentExp.formatted + '</div>' +
+    '<div class="exp-pill' + (st.exp === 'NEXT' ? ' active' : '') + '" id="' + p + 'ExpNEXT" onclick="v2BoxSet(\'' + p + '\',\'exp\',\'NEXT\')">' + nextExp.formatted + '</div></div>' +
+    '<label style="margin-top:8px;">Order Type</label><div class="expiry-toggle">' +
+    '<div class="exp-pill' + (st.type === 'MKT' ? ' active' : '') + '" id="' + p + 'TypeMKT" onclick="v2BoxSet(\'' + p + '\',\'type\',\'MKT\')">Market (tarat)</div>' +
+    '<div class="exp-pill' + (st.type === 'TRG' ? ' active' : '') + '" id="' + p + 'TypeTRG" onclick="v2BoxSet(\'' + p + '\',\'type\',\'TRG\')">Limit / Stop-loss</div></div>' +
+    '<div class="form-grid" style="margin-top:8px;"><div><label>Quantity</label><input type="number" id="' + p + 'Qty" min="1" step="1" value="' + (st.qty || lot) + '"></div>' +
+    '<div id="' + p + 'PriceWrap" style="' + (st.type === 'TRG' ? '' : 'display:none;') + '"><label>Trigger Price</label><input type="number" id="' + p + 'Price" step="0.05" min="0.05" oninput="v2BoxUpdate(\'' + p + '\')"></div></div>' +
+    '<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px;"><button class="btn btn-buy" onclick="v2BoxGo(\'' + p + '\',\'BUY\')">BUY</button><button class="btn btn-sell" onclick="v2BoxGo(\'' + p + '\',\'SELL\')">SELL</button></div>' +
+    (st.canRemove ? '<div style="margin-top:10px;"><button class="btn-req" onclick="v2WatchRemove(\'' + escapeHtml(st.sym) + '\')">🗑 Watchlist mathi kaadho</button></div>' : '') +
+    '</div>';
+}
+
+function v2BoxSet(p, key, val) {
+  const st = v2Box[p];
+  if (!st) return;
+  st[key] = val;
+  if (key === 'exp') {
+    ['CURRENT', 'NEXT'].forEach(k => { const el = document.getElementById(p + 'Exp' + k); if (el) el.classList.toggle('active', k === val); });
+    v2BoxQuote(p);
+  }
+  if (key === 'type') {
+    ['MKT', 'TRG'].forEach(k => { const el = document.getElementById(p + 'Type' + k); if (el) el.classList.toggle('active', k === val); });
+    const pw = document.getElementById(p + 'PriceWrap');
+    if (pw) pw.style.display = val === 'TRG' ? '' : 'none';
+  }
+  v2BoxUpdate(p);
+}
+
+function v2BoxUpdate(p) {
+  const st = v2Box[p];
+  const el = document.getElementById(p + 'Info');
+  if (!st || !el) return;
+  const c = v2BoxContract(p);
+  const info = getCmpInfo(c.contract);
+  let html = st.hint ? '<div class="amber" style="margin-bottom:4px;">' + escapeHtml(st.hint) + '</div>' : '';
+  html += '<div><b>' + escapeHtml(c.contract) + '</b> · ' + (info.missing ? 'CMP nathi' : '<b>₹' + info.price.toFixed(2) + '</b> ' + renderCmpBadge(info)) + '</div><div>' + v2HlHtml(c.contract) + '</div>';
+  if (st.type === 'TRG') {
+    const pEl = document.getElementById(p + 'Price');
+    const price = pEl ? (parseFloat(pEl.value) || 0) : 0;
+    const m = v2Hl(c.contract);
+    if (price > 0) {
+      const sides = ['BUY', 'SELL'].map(sd => {
+        const r = v2Classify(c.contract, sd, price);
+        return r.err ? null : (sd + ' → ' + r.kind);
+      }).filter(Boolean);
+      html += sides.length ? '<div class="green" style="margin-top:4px;">✔ ' + sides.join(' · ') + '</div>' : '<div class="red" style="margin-top:4px;">' + escapeHtml(v2Classify(c.contract, 'BUY', price).err || '') + '</div>';
+    } else if (m) {
+      html += '<div style="color:var(--muted); margin-top:4px;">Mukay: ≥ ' + (Number(m.high) + 0.1).toFixed(2) + ' (upar) athva ≤ ' + (Number(m.low) - 0.1).toFixed(2) + ' (niche)</div>';
+    }
+  }
+  el.innerHTML = html;
+}
+
+async function v2BoxQuote(p) {
+  const st = v2Box[p];
+  if (!st) return;
+  const c = v2BoxContract(p);
+  await v2FetchQuote(c.contract, true);
+  v2BoxUpdate(p);
+  if (p === 'wb') v2RenderWatch();
+}
+
+async function v2BoxGo(p, side) {
+  const st = v2Box[p];
+  if (!st || !currentSession) return;
+  const client = clients.find(x => x.id === document.getElementById(p + 'Client').value);
+  if (!client) return showToast('Client chuno.');
+  const qty = parseInt(document.getElementById(p + 'Qty').value, 10) || 0;
+  if (qty <= 0) return showToast('Quantity 0 thi vadhare joiye.');
+  const c = v2BoxContract(p);
+  if (st.type === 'TRG') {
+    const price = Number((parseFloat(document.getElementById(p + 'Price').value) || 0).toFixed(2));
+    if (price <= 0) return showToast('Trigger price lakho.');
+    const done = await v2PlaceOrderCore(client, c, side, qty, price);
+    if (done && p === 'mb') v2CloseModal();
+    return;
+  }
+  const q = await v2FetchQuote(c.contract, false);
+  if (!q) return;
+  const warn = q.source !== 'NSE_FUT' ? '\n⚠️ Cash bhav (Futures nathi)' : '';
+  const ok = await askConfirmModal(client.id + ' - ' + client.name + '\n' + c.contract + '\n' + side + ' ' + qty + ' @ ₹' + Number(q.price).toFixed(2) + ' (Market)' + warn, 'Order Confirm');
+  if (!ok) return;
+  if (p === 'mb') v2CloseModal();
+  await v2AddTradeDirect(client, c.contract, side, qty, Number(q.price), c.expiry);
+  showToast('Order Placed: ' + c.contract + ' ' + side + ' ' + qty + ' @ ₹' + Number(q.price).toFixed(2));
+  renderAll();
+  setTimeout(() => syncFromGoogleSheet(false), 1200);
+}
+
+// terminal / position buttons -> modal ma e j box
+function v2OpenOrderForm(o) {
+  const sym = o.sym || extractStockSymbol(o.contract || '');
+  if (!sym || !stockMap.has(sym)) return showToast('Script malyo nahi.');
+  let exp = o.exp || 'CURRENT';
+  if (o.contract) {
+    const mCode = String(o.contract).split(/\s+/)[1];
+    if (mCode === nextExp.monthCode) exp = 'NEXT';
+    else if (mCode !== currentExp.monthCode) return showToast('Expire thayela contract ma order na thay.');
+  }
+  const st = { sym, exp, type: 'TRG', clientId: o.clientId || '', qty: o.qty || 0, hint: o.hint || '' };
+  v2ShowModal('<h3 style="color:#38bdf8; margin-bottom:6px;">Limit / Stop-loss Order</h3>' + v2BoxHtml('mb', st) +
+    '<div style="font-size:10px; color:var(--muted);">Niyam: bhav Day High + 0.10 thi upar athva Day Low - 0.10 thi niche. Touch thaye Alert aavshe; Confirm karo to trade order na j bhave thase. Order aaj 15:30 e expire thay.</div>' +
+    '<button class="btn" style="background:#475569; color:#fff; margin-top:8px;" onclick="v2CloseModal()">Close</button>');
+  v2BoxUpdate('mb');
+  v2BoxQuote('mb');
+}
+
+// ---------- Watchlist ----------
+function v2WatchContract(sym) { return sym + ' ' + currentExp.monthCode + ' FUT'; }
 
 function v2RenderWatch() {
   const tbody = document.getElementById('v2WatchBody');
   if (!tbody) return;
+  const lbl = document.getElementById('v2WatchExpLbl');
+  if (lbl) lbl.innerText = '(' + currentExp.formatted + ')';
+  if (v2WatchOpen && !v2Watch.includes(v2WatchOpen)) v2WatchOpen = null;
+  let keep = null;
+  const ex = document.getElementById('v2WatchBoxRow');
+  if (ex && v2WatchOpen && ex.dataset.sym === v2WatchOpen) { keep = ex; keep.remove(); }
   if (v2Watch.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:14px;">Watchlist khali chhe. Upar thi script umero.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="3" style="text-align:center; color:var(--muted); padding:14px;">Watchlist khali chhe. Upar thi script shodho.</td></tr>';
     return;
   }
   tbody.innerHTML = v2Watch.map(sym => {
-    const contract = v2WatchMonthContract(sym);
+    const contract = v2WatchContract(sym);
     const info = getCmpInfo(contract);
-    const m = v2Hl(contract);
     const meta = v2Meta(contract);
     let ltp = '<span style="color:var(--muted);">-</span>';
     let chg = '<span style="color:var(--muted);">-</span>';
@@ -5240,21 +5340,50 @@ function v2RenderWatch() {
       }
     }
     const s = escapeHtml(sym);
-    return '<tr>' +
-      '<td><b>' + s + '</b></td><td>' + ltp + '</td><td>' + chg + '</td>' +
-      '<td>' + (m ? '<span class="green">' + Number(m.high).toFixed(2) + '</span>' : '-') + '</td>' +
-      '<td>' + (m ? '<span class="red">' + Number(m.low).toFixed(2) + '</span>' : '-') + '</td>' +
-      '<td><button class="btn-share" onclick="v2WatchTrade(\'' + s + '\',\'BUY\')">Buy</button> ' +
-      '<button class="btn-cancel" onclick="v2WatchTrade(\'' + s + '\',\'SELL\')">Sell</button> ' +
-      '<button class="btn-edit" onclick="v2WatchLimit(\'' + s + '\')">Limit</button> ' +
-      '<button class="btn-req" onclick="v2WatchRemove(\'' + s + '\')">✕</button></td></tr>';
+    const open = v2WatchOpen === sym;
+    return '<tr id="v2wr_' + s + '" style="cursor:pointer;' + (open ? ' background:#131c31;' : '') + '" onclick="v2WatchToggle(\'' + s + '\')"><td><b>' + (open ? '▾ ' : '▸ ') + s + '</b></td><td>' + ltp + '</td><td>' + chg + '</td></tr>';
   }).join('');
+  if (v2WatchOpen) {
+    const row = document.getElementById('v2wr_' + v2WatchOpen);
+    if (row) {
+      if (!keep) {
+        keep = document.createElement('tr');
+        keep.id = 'v2WatchBoxRow';
+        keep.dataset.sym = v2WatchOpen;
+        const td = document.createElement('td');
+        td.colSpan = 3;
+        td.style.whiteSpace = 'normal';
+        td.innerHTML = v2BoxHtml('wb', { sym: v2WatchOpen, exp: 'CURRENT', type: 'MKT', clientId: (document.getElementById('clientSelect') || {}).value || '', qty: 0, canRemove: true });
+        keep.appendChild(td);
+      }
+      row.insertAdjacentElement('afterend', keep);
+      v2BoxUpdate('wb');
+    }
+  }
 }
 
-async function v2WatchAdd() {
-  const inp = document.getElementById('v2WatchInput');
-  const sym = extractStockSymbol(inp.value);
-  if (!sym || !stockMap.has(sym)) return showToast('Valid F&O script lakho.');
+function v2WatchToggle(sym) {
+  const ex = document.getElementById('v2WatchBoxRow');
+  if (ex) ex.remove();
+  v2WatchOpen = (v2WatchOpen === sym) ? null : sym;
+  v2RenderWatch();
+  if (v2WatchOpen) v2BoxQuote('wb');
+}
+
+function v2WatchSuggest() {
+  const box = document.getElementById('v2WatchSug');
+  const q = document.getElementById('v2WatchInput').value.trim().toUpperCase();
+  if (q.length < 2) { box.style.display = 'none'; return; }
+  const names = Array.from(stockMap.keys()).filter(n => n.startsWith(q)).concat(Array.from(stockMap.keys()).filter(n => !n.startsWith(q) && n.includes(q))).slice(0, 12);
+  if (names.length === 0) { box.innerHTML = '<div class="search-item">Kai malyu nahi</div>'; box.style.display = 'block'; return; }
+  box.innerHTML = names.map(n => '<div class="search-item" onclick="v2WatchAddSym(\'' + escapeHtml(n) + '\')"><span>' + escapeHtml(n) + '</span>' + (v2Watch.includes(n) ? '<small style="color:var(--muted);">list ma chhe</small>' : '<small style="color:var(--green);">+ add</small>') + '</div>').join('');
+  box.style.display = 'block';
+}
+
+async function v2WatchAddSym(sym) {
+  document.getElementById('v2WatchSug').style.display = 'none';
+  document.getElementById('v2WatchInput').value = '';
+  if (!sym || !stockMap.has(sym)) return showToast('Valid F&O script chuno.');
   if (v2Watch.includes(sym)) return showToast('Pehla thi list ma chhe.');
   if (v2Watch.length >= 40) return showToast('Watchlist ma vadhare ma vadhare 40 script.');
   const res = await v2Post({ action: 'watch_add', symbol: sym });
@@ -5262,17 +5391,18 @@ async function v2WatchAdd() {
   if (!res.ok) return showToast(res.message || 'Add na thayu.');
   v2Watch.push(sym);
   v2SaveLS();
-  inp.value = '';
   renderAll();
-  v2FetchQuote(sym + ' ' + currentExp.monthCode + ' FUT', true).then(() => renderAll());
-  v2FetchQuote(sym + ' ' + nextExp.monthCode + ' FUT', true).then(() => renderAll());
+  v2FetchQuote(v2WatchContract(sym), true).then(() => renderAll());
 }
 
 async function v2WatchRemove(sym) {
+  const ok = await askConfirmModal(sym + ' ne Watchlist mathi kaadhvu chhe?', 'Remove');
+  if (!ok) return;
   const res = await v2Post({ action: 'watch_remove', symbol: sym });
   if (!res) return;
   if (!res.ok) return showToast(res.message || 'Remove na thayu.');
   v2Watch = v2Watch.filter(x => x !== sym);
+  if (v2WatchOpen === sym) { v2WatchOpen = null; const ex = document.getElementById('v2WatchBoxRow'); if (ex) ex.remove(); }
   v2SaveLS();
   renderAll();
 }
@@ -5282,23 +5412,14 @@ async function v2WatchRefresh() {
   showToast('Watchlist bhav laavu chhu...');
   const list = v2Watch.slice();
   for (let i = 0; i < list.length; i += 3) {
-    await Promise.all(list.slice(i, i + 3).map(s => v2FetchQuote(v2WatchMonthContract(s), true)));
+    await Promise.all(list.slice(i, i + 3).map(s => v2FetchQuote(v2WatchContract(s), true)));
     renderAll();
   }
 }
 
-function v2WatchTrade(sym, side) {
-  currentRawStock = sym;
-  const st = stockMap.get(sym);
-  toggleExpiry(document.getElementById('v2WatchMonth').value === 'NEXT' ? 'NEXT' : 'CURRENT');
-  if (st) document.getElementById('qtyInput').value = st.lot;
-  switchTab('terminalTab');
-  fetchLivePriceForSymbol(sym, 'priceInput', true);
-  showToast(sym + ': ' + side + ' mate bhav check kari ' + side + ' dabavo.');
-}
-function v2WatchLimit(sym) {
-  v2OpenOrderForm({ sym, exp: document.getElementById('v2WatchMonth').value === 'NEXT' ? 'NEXT' : 'CURRENT', side: 'BUY' });
-}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.search-container')) { const b = document.getElementById('v2WatchSug'); if (b) b.style.display = 'none'; }
+});
 
 // ---------- Trade Book ----------
 function v2TbRange() {
@@ -5438,12 +5559,15 @@ async function v2LimitsSave() {
 // ---------- master render ----------
 function renderV2() {
   if (!currentSession) return;
+  const pc = document.getElementById('expCurrent'), pn = document.getElementById('expNext'), pp = document.getElementById('expPrev');
+  if (pc) pc.innerText = currentExp.formatted;
+  if (pn) pn.innerText = nextExp.formatted;
+  if (pp) pp.innerText = 'Prev ' + prevExp.formatted;
   const vis = (id) => { const el = document.getElementById(id); return el && el.style.display !== 'none'; };
-  v2FillClientSelect();
   v2UpdateHlLine();
   v2RenderPositions();
   v2RenderAlerts();
-  if (vis('ordersTab')) { v2RenderOrders(); v2OrdUpdateInfo(); }
+  if (vis('ordersTab')) v2RenderOrders();
   if (vis('watchTab')) v2RenderWatch();
   if (vis('tradeBookTab')) v2RenderTradeBook();
 }
