@@ -741,6 +741,20 @@
 
   <!-- TAB 6: Dynamic Branches & PIN Settings -->
   <div id="settingsTab" class="tab-content" style="display:none;">
+    <div class="card" id="kotakCard" style="display:none;">
+      <div class="card-title"><span>Kotak Connect (Futures bhav + High/Low)</span><small id="kotakStatus" style="font-weight:normal;"></small></div>
+      <div class="form-grid">
+        <div><label>Mobile (10 ank)</label><input type="tel" id="kMobile" inputmode="numeric" autocomplete="off"></div>
+        <div><label>UCC (Client Code)</label><input type="text" id="kUcc" autocomplete="off"></div>
+        <div><label>TOTP (6 ank, Authenticator)</label><input type="tel" id="kTotp" inputmode="numeric" maxlength="6" autocomplete="off"></div>
+        <div><label>MPIN</label><input type="password" id="kMpin" inputmode="numeric" autocomplete="off"></div>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <button class="btn btn-primary" style="margin-top:0;" onclick="v2KotakConnect()">Connect (roj savare ek vaar)</button>
+        <button class="btn-mini" onclick="v2KotakTest()">Test RELIANCE</button>
+      </div>
+      <div style="font-size:10px; color:var(--muted); margin-top:6px;">MPIN/TOTP save thata nathi. Fakt aaj no session token server par rahe chhe.</div>
+    </div>
     <div class="card" id="addBranchCard">
       <div class="card-title">Add New Branch (Morbi, Tankara, etc.)</div>
       <div class="form-grid">
@@ -4639,6 +4653,9 @@ function v2RenderAlerts() {
   if (!currentSession) { bar.style.display = 'none'; return; }
   const isAdmin = currentSession.role === 'admin';
   let html = v2OrderAlertItems();
+  if (isAdmin && window._v2KotakOk === false) {
+    html += '<div style="border:1px solid #f59e0b; border-radius:8px; padding:8px; margin-bottom:6px;"><b>🔑 Kotak connect nathi (aaj).</b> Futures bhav mate Branches & Scripts ma "Kotak Connect" karo.</div>';
+  }
 
   const fifo = v2Fifo();
   v2ExpiredOpen(fifo.open).forEach(g => {
@@ -5564,6 +5581,9 @@ function renderV2() {
   if (pn) pn.innerText = nextExp.formatted;
   if (pp) pp.innerText = 'Prev ' + prevExp.formatted;
   const vis = (id) => { const el = document.getElementById(id); return el && el.style.display !== 'none'; };
+  const kc = document.getElementById('kotakCard');
+  if (kc) kc.style.display = currentSession.role === 'admin' ? 'block' : 'none';
+  if (currentSession.role === 'admin' && Date.now() - v2KotakChk > 600000) { v2KotakChk = Date.now(); v2KotakStatus(); }
   v2UpdateHlLine();
   v2RenderPositions();
   v2RenderAlerts();
@@ -5691,6 +5711,40 @@ async function v2BrokerPdf(branchId) {
   }
   doc.save(filename);
   showToast('PDF downloaded: ' + filename);
+}
+
+// ================= KOTAK CONNECT =================
+let v2KotakChk = 0;
+async function v2KotakStatus() {
+  if (!currentSession || currentSession.role !== 'admin') return;
+  const res = await postToServerRaw({ action: 'kotak_status' }, false);
+  const el = document.getElementById('kotakStatus');
+  if (!res || !res.ok) return;
+  window._v2KotakOk = Boolean(res.data.connected);
+  if (el) el.innerHTML = res.data.keySet === false ? '<span class="red">KOTAK_CONSUMER_KEY secret nathi</span>' : (res.data.connected ? '<span class="green">Connected (aaj)</span>' : '<span class="amber">Connect nathi</span>');
+  v2RenderAlerts();
+}
+async function v2KotakConnect() {
+  const mobile = document.getElementById('kMobile').value.trim();
+  const ucc = document.getElementById('kUcc').value.trim();
+  const totp = document.getElementById('kTotp').value.trim();
+  const mpin = document.getElementById('kMpin').value.trim();
+  if (!mobile || !ucc || !totp || !mpin) return showToast('Badha khana bharo.');
+  showToast('Kotak ma login thai rahyu chhe...');
+  const res = await v2Post({ action: 'kotak_login', mobile, ucc, totp, mpin });
+  document.getElementById('kTotp').value = '';
+  document.getElementById('kMpin').value = '';
+  if (!res) return;
+  if (res.ok) { showToast('Kotak connect thayu ✔'); v2KotakStatus(); }
+  else v2ShowModal('<h3 style="color:#ef4444;">Kotak login na thayu</h3><div style="font-size:12px; white-space:pre-wrap; word-break:break-all;">' + escapeHtml(res.message || '') + '</div><button class="btn" style="background:#475569; color:#fff; margin-top:10px;" onclick="v2CloseModal()">Close</button>');
+}
+async function v2KotakTest() {
+  showToast('Test chalu...');
+  try {
+    const resp = await fetch(PRICES_URL + '?mode=kotak_probe&symbol=RELIANCE', { headers: edgeHeaders(false) });
+    const d = await resp.json();
+    v2ShowModal('<h3 style="color:#38bdf8;">Kotak Test</h3><div style="font-size:11px; white-space:pre-wrap; word-break:break-all;">' + escapeHtml(JSON.stringify(d, null, 1).slice(0, 2500)) + '</div><button class="btn" style="background:#475569; color:#fff; margin-top:10px;" onclick="v2CloseModal()">Close</button>');
+  } catch (e) { showToast('Test na thayo.'); }
 }
 </script>
 </body>
