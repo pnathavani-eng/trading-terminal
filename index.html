@@ -140,11 +140,15 @@
       .form-grid, .stat-grid { grid-template-columns: 1fr; }
       .full-width { grid-column: span 1; }
     }
+    #v2AlertBar { display:none; background:#1c1917; border:1px solid #f59e0b; border-radius:8px; padding:8px; margin-bottom:12px; font-size:12px; }
+    #v2Modal .modal-box { max-width:520px; text-align:left; max-height:90vh; overflow-y:auto; }
   </style>
 </head>
 <body>
 
   <div id="toast"></div>
+
+  <div id="v2Modal" class="modal-backdrop" style="display:none;"><div class="modal-box"><div id="v2ModalBody"></div></div></div>
 
   <!-- Order Confirmation Modal -->
   <div id="orderModal" class="modal-backdrop" style="display:none;">
@@ -329,6 +333,9 @@
   <!-- Tabs -->
   <div class="nav-tabs">
     <button class="tab-btn active" data-tab="terminalTab" onclick="switchTab('terminalTab')">Trading Terminal</button>
+    <button class="tab-btn" data-tab="ordersTab" onclick="switchTab('ordersTab')">Orders</button>
+    <button class="tab-btn" data-tab="watchTab" onclick="switchTab('watchTab')">Watchlist</button>
+    <button class="tab-btn" data-tab="tradeBookTab" onclick="switchTab('tradeBookTab')">Trade Book</button>
     <button class="tab-btn" id="btnAdminPool" data-tab="poolTab" onclick="switchTab('poolTab')">Master Pool</button>
     <button class="tab-btn" id="tabBtnBilling" data-tab="billingTab" onclick="switchTab('billingTab')">Weekly Statements</button>
     <button class="tab-btn" id="tabBtnLedger" data-tab="ledgerTab" onclick="switchTab('ledgerTab')">Cash Ledger</button>
@@ -336,6 +343,8 @@
     <button class="tab-btn" id="btnSettings" data-tab="settingsTab" onclick="switchTab('settingsTab')">Branches & Scripts</button>
   </div>
 
+
+  <div id="v2AlertBar"></div>
 
   <div id="retentionAlertBanner" style="display:none; background:#451a03; border:1px solid #f59e0b; color:#fde68a; padding:10px 12px; border-radius:8px; margin-bottom:12px; font-size:12px;">
     <div style="font-weight:700; margin-bottom:6px;" id="retentionAlertText"></div>
@@ -367,6 +376,7 @@
         <div class="full-width">
           <label>Contract Expiry (Current & Next Available for Rollover)</label>
           <div class="expiry-toggle">
+            <div class="exp-pill" id="expPrev" style="display:none;" onclick="toggleExpiry('PREV')">Prev</div>
             <div class="exp-pill active" id="expCurrent" onclick="toggleExpiry('CURRENT')">Current</div>
             <div class="exp-pill" id="expNext" onclick="toggleExpiry('NEXT')">Next</div>
           </div>
@@ -382,17 +392,27 @@
             <input type="number" id="priceInput" value="" placeholder="Fetch or enter CMP" step="0.05" min="0.05">
             <button type="button" class="btn-mini" id="refreshPriceBtn" onclick="fetchLivePriceForCurrent()">Refresh</button>
           </div>
+          <div id="v2HlLine" style="margin-top:4px;"></div>
         </div>
       </div>
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px;">
         <button class="btn btn-buy" id="btnBuy" onclick="prepareOrder('BUY')">BUY</button>
         <button class="btn btn-sell" id="btnSell" onclick="prepareOrder('SELL')">SELL</button>
       </div>
+      <button class="btn" style="background:#1e3a8a; color:#93c5fd; margin-top:8px;" onclick="v2OpenOrderFromTerminal()">Limit / Stop-loss Order</button>
     </div>
 
     <div class="card">
       <div class="card-title">
-        <span>Active Positions <small id="activeMtmTotal" style="margin-left:6px;"></small></span>
+        <span>Open Positions (Net) <small id="v2PosTotal" style="margin-left:6px;"></small></span>
+        <button class="btn-cancel" id="v2SqBtn" onclick="v2SquareSelected()">Square-off Selected (0)</button>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th><input type="checkbox" style="width:auto; padding:0;" onchange="v2SelectAll(this.checked)"></th><th>Client</th><th>Contract / Held</th><th>Side Qty</th><th>Avg</th><th>CMP · H/L</th><th>MTM</th><th>Action</th></tr></thead><tbody id="v2PosBody"></tbody></table></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Trade Entries <small id="activeMtmTotal" style="margin-left:6px;"></small></span>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button class="btn-mini" style="padding:5px 9px;" onclick="refreshAllOpenPrices()">Refresh CMP</button>
           <button class="btn-edit" onclick="syncFromGoogleSheet(true)" style="margin:0;">Refresh Sheet</button>
@@ -426,6 +446,63 @@
           <tbody id="tradesBody"></tbody>
         </table>
       </div>
+    </div>
+  </div>
+
+  <!-- V2 TAB: Orders -->
+  <div id="ordersTab" class="tab-content" style="display:none;">
+    <div class="card">
+      <div class="card-title"><span>Limit / Stop-loss Order</span><small style="color:var(--muted); font-weight:normal;">Fakt aaj mate · 15:30 e expire</small></div>
+      <div class="form-grid">
+        <div class="full-width"><label>Client</label><select id="v2OrdClient"></select></div>
+        <div class="full-width"><label>Stock</label><input type="text" id="v2OrdStock" list="v2StockList" placeholder="RELIANCE" autocomplete="off" oninput="v2OrdUpdateInfo()"><datalist id="v2StockList"></datalist></div>
+        <div><label>Expiry</label><select id="v2OrdExp" onchange="v2OrdUpdateInfo()"><option value="CURRENT">Current</option><option value="NEXT">Next</option></select></div>
+        <div><label>Side</label><select id="v2OrdSide" onchange="v2OrdUpdateInfo()"><option value="BUY">BUY</option><option value="SELL">SELL</option></select></div>
+        <div><label>Quantity</label><input type="number" id="v2OrdQty" min="1" step="1"></div>
+        <div><label>Trigger Price</label><input type="number" id="v2OrdPrice" step="0.05" min="0.05" oninput="v2OrdUpdateInfo()"></div>
+      </div>
+      <div id="v2OrdInfo" style="margin-top:10px; font-size:12px; background:#070b14; border:1px solid var(--border); border-radius:6px; padding:8px;"></div>
+      <div style="font-size:10px; color:var(--muted); margin-top:6px;">Niyam: bhav Day High + 0.10 thi upar athva Day Low - 0.10 thi niche j (Limit ane Stop-loss banne). Touch thaye Alert aavshe, tame Confirm karso; trade order na j bhave thase.</div>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <button class="btn-mini" onclick="v2OrdRefresh(false)">Refresh High/Low</button>
+        <button class="btn btn-primary" style="margin-top:0;" onclick="v2PlaceOrder()">Place Order</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title"><span>Order Book</span>
+        <select id="v2OrdFilter" style="width:auto;" onchange="v2RenderOrders()"><option value="ACTIVE">Active</option><option value="ALL">All</option><option value="EXECUTED">Executed</option><option value="CANCELLED">Cancelled</option><option value="EXPIRED">Expired</option></select>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>Time</th><th>Client</th><th>Contract</th><th>Side / Price</th><th>Status</th><th>Note</th><th>Action</th></tr></thead><tbody id="v2OrdBody"></tbody></table></div>
+    </div>
+  </div>
+
+  <!-- V2 TAB: Watchlist -->
+  <div id="watchTab" class="tab-content" style="display:none;">
+    <div class="card">
+      <div class="card-title"><span>Watchlist</span>
+        <div style="display:flex; gap:6px;"><select id="v2WatchMonth" style="width:auto;" onchange="renderAll()"><option value="CURRENT">Current</option><option value="NEXT">Next</option></select>
+        <button class="btn-mini" onclick="v2WatchRefresh()">Refresh</button></div></div>
+      <div class="price-row" style="margin-bottom:8px;"><input type="text" id="v2WatchInput" list="v2StockList" placeholder="Script (e.g. TCS)" autocomplete="off"><button class="btn-mini" onclick="v2WatchAdd()">Add</button></div>
+      <div class="table-wrap"><table><thead><tr><th>Script</th><th>LTP</th><th>Chg%</th><th>High</th><th>Low</th><th>Action</th></tr></thead><tbody id="v2WatchBody"></tbody></table></div>
+      <div style="font-size:10px; color:var(--muted); margin-top:6px;">Bhav server par darek ~2 minute e update thay chhe.</div>
+    </div>
+  </div>
+
+  <!-- V2 TAB: Trade Book -->
+  <div id="tradeBookTab" class="tab-content" style="display:none;">
+    <div class="card">
+      <div class="card-title"><span>Trade Book (Band thayela sauda)</span><button class="btn-mini" onclick="v2TbCsv()">CSV</button></div>
+      <div class="form-grid" style="margin-bottom:8px;">
+        <div><select id="v2TbPeriod" onchange="v2RenderTradeBook()"><option value="TODAY">Aaj</option><option value="WEEK" selected>Aa week</option><option value="LASTWEEK">Gaya week</option><option value="MONTH">Aa mahino</option><option value="ALL">Badhu</option></select></div>
+        <div><select id="v2TbClient" onchange="v2RenderTradeBook()"><option value="ALL">All Clients</option></select></div>
+      </div>
+      <div id="v2TbSummary"></div>
+      <div style="font-weight:700; margin:8px 0 2px; color:#38bdf8;">Day-wise</div>
+      <div class="table-wrap"><table style="min-width:100%;"><thead><tr><th>Date</th><th>Lots</th><th>Gross</th><th>Brok</th><th>Net</th></tr></thead><tbody id="v2TbDay"></tbody></table></div>
+      <div style="font-weight:700; margin:10px 0 2px; color:#38bdf8;">Client-wise</div>
+      <div class="table-wrap"><table style="min-width:100%;"><thead><tr><th>Client</th><th>Lots</th><th>Brok</th><th>Realized</th><th>Open MTM</th></tr></thead><tbody id="v2TbClientTbl"></tbody></table></div>
+      <div style="font-weight:700; margin:10px 0 2px; color:#38bdf8;">Detail</div>
+      <div class="table-wrap"><table><thead><tr><th>Client</th><th>Contract</th><th>Entry</th><th>Exit</th><th>Entry → Exit time</th><th>Held</th><th>Brok</th><th>Net P&L</th></tr></thead><tbody id="v2TbBody"></tbody></table></div>
     </div>
   </div>
 
@@ -519,6 +596,7 @@
               <th>Share %</th>
               <th>Sub-Broker Payout</th>
               <th>Admin Net</th>
+              <th>Report</th>
             </tr>
           </thead>
           <tbody id="subBrokerSummaryBody"></tbody>
@@ -1021,6 +1099,7 @@
           // bijo user login thayo: pela user no cache ane pending outbox ahiya vaparvo nahi
           clients = []; trades = []; ledger = []; branches = [];
           outboxQueue = [];
+          if (typeof v2Reset === 'function') v2Reset();
           lastSyncRev = 0; lastPruneEpoch = 1; lastSyncDigest = '';
           ['app_clients_v5', 'app_trades_v5', 'app_ledger_v1', 'app_branches_v7', 'app_outbox_v1', 'app_sync_rev_v1', 'app_prune_epoch_v1'].forEach(k => { try { localStorage.removeItem(k); } catch {} });
         }
@@ -1057,6 +1136,7 @@
       lastSyncDigest = '';
       lastSyncRev = 0;
       lastPruneEpoch = 1;
+      if (typeof v2Reset === 'function') v2Reset();
       try {
         ['app_session_token_v1', 'app_clients_v5', 'app_trades_v5', 'app_ledger_v1', 'app_branches_v7', 'app_custom_scripts_v1', 'app_live_prices_v1', 'app_contract_prices_v1', 'app_contract_price_meta_v1', 'app_sync_rev_v1', 'app_prune_epoch_v1'].forEach(k => localStorage.removeItem(k));
         // Server par na gayela (offline) trades/ledger gumavva na joiye: outbox khali hoy to j kadhvo
@@ -1100,7 +1180,7 @@
 
 
     function isAnyModalOpen() {
-      const modalIds = ['orderModal', 'editTradeModal', 'deleteModal', 'reqCancelModal', 'removeClientModal', 'billPreviewModal', 'setCmpModal', 'pruneDataModal'];
+      const modalIds = ['orderModal', 'editTradeModal', 'deleteModal', 'reqCancelModal', 'removeClientModal', 'billPreviewModal', 'setCmpModal', 'pruneDataModal', 'v2Modal'];
       return modalIds.some(id => {
         const el = document.getElementById(id);
         return el && el.style.display !== 'none' && el.style.display !== '';
@@ -1198,6 +1278,9 @@
         if (data && data.status === "unauthorized") {
           return { ok: false, unauthorized: true, message: data.message };
         }
+        if (data && data.status === "limit_breach") {
+          return { ok: false, limitBreach: true, scriptError: true, message: data.message || 'Client limit tute chhe', data };
+        }
         if (data && data.status === "duplicate") {
           if (isRetry) return { ok: true, duplicateOk: true, data };
           return { ok: false, duplicate: true, message: data.message || 'Duplicate record' };
@@ -1233,6 +1316,12 @@
       if (res.ok) {
         if (outboxQueue.length === 0) setSyncBadge('ok', 'Synced');
         return res.data || true;
+      }
+      if (res.limitBreach) {
+        if (localType && localRecord) { removeLocalRecord(localType, localRecord); renderAll(); }
+        if (typeof v2OnTradeBreach === 'function' && payload.action === 'add_trade') v2OnTradeBreach(payload, localRecord, res.data);
+        setSyncBadge('ok', 'Synced');
+        return false;
       }
       // Trade/ledger ID server par pehla thi chhe = pehla j save thai gayu (retry), saru gano
       if (res.duplicate && (payload.action === 'add_trade' || payload.action === 'add_ledger')) {
@@ -1317,7 +1406,10 @@
             mobile: String(sc.mobile || sc.phone || '').trim(),
             rate: parseRate(sc.rate ?? sc.brokerage_rate),
             branch: normalizeBranch(sc.branch),
-            active: sc.active !== false && String(sc.active).toUpperCase() !== 'FALSE'
+            active: sc.active !== false && String(sc.active).toUpperCase() !== 'FALSE',
+            limitMaxQty: (sc.limitMaxQty === null || sc.limitMaxQty === undefined) ? null : Number(sc.limitMaxQty),
+            limitMaxExposure: (sc.limitMaxExposure === null || sc.limitMaxExposure === undefined) ? null : Number(sc.limitMaxExposure),
+            limitMaxLoss: (sc.limitMaxLoss === null || sc.limitMaxLoss === undefined) ? null : Number(sc.limitMaxLoss)
           })).filter(c => c.id) : [];
           let nextClients = Array.isArray(data.clients) ? mergeById(clients, mappedClients) : clients;
 
@@ -1377,6 +1469,7 @@
           clients = nextClients;
           trades = nextTrades;
           ledger = nextLedger;
+          if (typeof v2ProcessSync === 'function') v2ProcessSync(data, isInc);
           if (Number(data.max_rev) > 0) {
             lastSyncRev = Number(data.max_rev);
             safeSetLS('app_sync_rev_v1', String(lastSyncRev));
@@ -1396,7 +1489,8 @@
                 const k = cKey.toUpperCase();
                 contractPrices[k] = p;
                 priceSources[k] = src;
-                contractPriceMeta[k] = { price: p, source: src, updatedAtMs: ts };
+                const eo = (entry && typeof entry === 'object') ? entry : {};
+                contractPriceMeta[k] = { price: p, source: src, updatedAtMs: ts, high: Number(eo.high) || 0, low: Number(eo.low) || 0, open: Number(eo.open) || 0, prev: Number(eo.prev) || 0, hlAtMs: Number(eo.hlAtMs) || 0, finalPrice: Number(eo.finalPrice) || 0 };
               }
             }
             safeSetLS('app_contract_prices_v1', JSON.stringify(contractPrices));
@@ -1422,7 +1516,7 @@
             setSyncBadge('ok', 'Synced');
           }
 
-          const newDigest = JSON.stringify({ clients, trades, ledger, branches, customScripts, contractPrices });
+          const newDigest = JSON.stringify({ clients, trades, ledger, branches, customScripts, contractPrices }) + (typeof v2Digest === 'function' ? v2Digest() : '');
           if (manual || (newDigest !== lastSyncDigest && !isAnyModalOpen())) {
             lastSyncDigest = newDigest;
             renderAll();
@@ -1522,6 +1616,7 @@
 
     let currentExp = getNseExpiry(0);
     let nextExp = getNseExpiry(1);
+    let prevExp = getNseExpiry(-1);
 
     const fnoDatabase = [
       { name: "ABB", lot: 125, price: 7850.0 },
@@ -1676,7 +1771,7 @@
       return parts.join(' ');
     }
 
-    function saveLivePrice(sym, price, contract = '', source = '', updatedAtMs = 0) {
+    function saveLivePrice(sym, price, contract = '', source = '', updatedAtMs = 0, hl = null) {
       const p = Number(price);
       if (!(p > 0)) return;
       const ts = Number(updatedAtMs) > 0 ? Number(updatedAtMs) : Date.now();
@@ -1685,7 +1780,13 @@
         const src = source || priceSources[k] || 'MANUAL_FUT';
         contractPrices[k] = p;
         priceSources[k] = src;
-        contractPriceMeta[k] = { price: p, source: src, updatedAtMs: ts };
+        const old = contractPriceMeta[k] || {};
+        contractPriceMeta[k] = {
+          price: p, source: src, updatedAtMs: ts,
+          high: hl ? (Number(hl.high) || 0) : (old.high || 0), low: hl ? (Number(hl.low) || 0) : (old.low || 0),
+          open: hl ? (Number(hl.open) || 0) : (old.open || 0), prev: hl ? (Number(hl.prev) || 0) : (old.prev || 0),
+          hlAtMs: hl ? (Number(hl.atMs) || ts) : (old.hlAtMs || 0), finalPrice: old.finalPrice || 0
+        };
         safeSetLS('app_contract_prices_v1', JSON.stringify(contractPrices));
         safeSetLS('app_contract_price_meta_v1', JSON.stringify(contractPriceMeta));
       }
@@ -1721,6 +1822,11 @@
 
     async function fetchLivePriceForSymbol(sym, targetInputId = 'priceInput', applyNextMult = true, explicitContract = '') {
       if (!GOOGLE_SCRIPT_URL || !sym) return;
+      if (!explicitContract && selectedExpiryType === 'PREV') {
+        updateContractDisplay();
+        showToast('Expired contract: live rate nathi, last price vaparyo / manual lakho.');
+        return;
+      }
       const btn = document.getElementById('refreshPriceBtn');
       if (btn) btn.innerText = "...";
       const mCode = explicitContract ? (explicitContract.split(/\s+/)[1] || getActiveMonthCode()) : getActiveMonthCode();
@@ -1734,7 +1840,7 @@
         if (data.status === "success" && data.price > 0) {
           const src = data.source || 'CASH_FALLBACK';
           const tsMs = Number(data.updatedAtMs) > 0 ? Number(data.updatedAtMs) : Date.now();
-          saveLivePrice(sym, data.price, contract, src, tsMs);
+          saveLivePrice(sym, data.price, contract, src, tsMs, data.hl || null);
           document.getElementById(targetInputId).value = Number(data.price).toFixed(2);
           renderAll();
           const tagEl = document.getElementById('priceSourceTag');
@@ -1851,7 +1957,9 @@
       forceSwitchToDefaultTab();
       currentExp = getNseExpiry(0);
       nextExp = getNseExpiry(1);
+      prevExp = getNseExpiry(-1);
 
+      document.getElementById('expPrev').innerText = `${prevExp.formatted} (Prev)`;
       document.getElementById('expCurrent').innerText = `${currentExp.formatted} (Cur)`;
       document.getElementById('expNext').innerText = `${nextExp.formatted} (Next)`;
       document.getElementById('weekRangeDisplay').innerText = `Period: ${getSelectedBillWeek().label} (+ Carry-Fwd)`;
@@ -1897,7 +2005,7 @@
       renderAll();
 
       clearInterval(syncIntervalId);
-      syncIntervalId = setInterval(() => { if (currentSession && !document.hidden) syncFromGoogleSheet(false); }, 20000);
+      syncIntervalId = setInterval(() => { if (currentSession && !document.hidden) syncFromGoogleSheet(false); }, 30000);
       if (!window._visSyncBound) {
         window._visSyncBound = true;
         document.addEventListener('visibilitychange', () => {
@@ -1919,6 +2027,7 @@
       document.querySelectorAll('.tab-content').forEach(c => c.style.display = 'none');
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       document.getElementById(tabId).style.display = 'block';
+      if (typeof renderV2 === 'function') renderV2();
       const btn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
       if (btn) btn.classList.add('active');
     }
@@ -1975,11 +2084,12 @@
       selectedExpiryType = type;
       document.getElementById('expCurrent').classList.toggle('active', type === 'CURRENT');
       document.getElementById('expNext').classList.toggle('active', type === 'NEXT');
+      document.getElementById('expPrev').classList.toggle('active', type === 'PREV');
       updateContractDisplay();
     }
 
     function getActiveMonthCode() {
-      return selectedExpiryType === 'CURRENT' ? currentExp.monthCode : nextExp.monthCode;
+      return selectedExpiryType === 'PREV' ? prevExp.monthCode : (selectedExpiryType === 'CURRENT' ? currentExp.monthCode : nextExp.monthCode);
     }
 
     function buildContractString() {
@@ -1990,6 +2100,7 @@
       const contract = buildContractString();
       document.getElementById('stockSearch').value = contract;
       document.getElementById('priceLabelText').innerText = `Price (${contract})`;
+      if (typeof v2UpdateHlLine === 'function') v2UpdateHlLine();
 
       const stock = stockMap.get(currentRawStock);
       if (stock) {
@@ -2268,11 +2379,28 @@
       });
     }
 
+    function updatePrevPill() {
+      const pill = document.getElementById('expPrev');
+      if (!pill || !currentSession) return;
+      const net = {};
+      const tag = ' ' + prevExp.monthCode + ' ';
+      getVisibleTrades().forEach(t => {
+        if (!String(t.contract || '').toUpperCase().includes(tag)) return;
+        const k = t.clientId + '|' + t.contract;
+        net[k] = (net[k] || 0) + (t.action === 'BUY' ? (Number(t.qty) || 0) : -(Number(t.qty) || 0));
+      });
+      const hasOpen = Object.keys(net).some(k => net[k] !== 0);
+      pill.style.display = hasOpen ? 'block' : 'none';
+      if (!hasOpen && selectedExpiryType === 'PREV') toggleExpiry('CURRENT');
+    }
+
     function renderAll() {
       rebuildClientMaps();
+      updatePrevPill();
       renderBranchDropdowns();
       renderClientsDropdown();
       renderTrades();
+      if (typeof renderV2 === 'function') renderV2();
       if (currentSession && currentSession.role === 'admin') {
         renderMasterPool();
         renderBranchesList();
@@ -2952,6 +3080,7 @@
           <td>${b.role === 'admin' ? '0%' : shareNum + '%'}</td>
           <td class="amber">₹${subPay.toFixed(2)}</td>
           <td class="green"><b>₹${adminNet.toFixed(2)}</b></td>
+          <td>${b.role === 'admin' ? '' : `<button class="btn-share" onclick="v2BrokerPdf('${escapeHtml(b.id)}')">PDF</button>`}</td>
         </tr>`;
       });
       tbody.innerHTML = rows.join('');
@@ -3029,8 +3158,9 @@
       tbody.innerHTML = visibleClients.map(c => `
         <tr>
           <td style="white-space:normal;"><b>${escapeHtml(c.id)}</b> - ${escapeHtml(c.name)}<span class="timestamp-text">${escapeHtml(normalizeBranch(c.branch).toUpperCase())} | ${escapeHtml(c.mobile || '-')}</span></td>
-          <td><b>${parseRate(c.rate)}%</b></td>
+          <td><b>${parseRate(c.rate)}%</b><span class="timestamp-text">${escapeHtml(typeof v2LimitText === 'function' ? v2LimitText(c) : '')}</span></td>
           <td style="text-align:right;">
+            ${currentSession && currentSession.role === 'admin' ? `<button class="btn-req" onclick="v2LimitsOpen('${escapeHtml(c.id)}')">Limits</button> ` : ''}
             <button class="btn-edit" data-act="edit-client" data-id="${escapeHtml(c.id)}">Edit</button>
             <button class="btn-cancel" data-act="del-client" data-id="${escapeHtml(c.id)}">Delete</button>
           </td>
@@ -3477,7 +3607,14 @@
       doc.setFont(undefined, 'normal');
       const obLine = !selWeek.isAll ? `Opening: ${fmtRs(fifo.openingBalance)}  |  ` : '';
       doc.text(`${obLine}Weekly Realized: ${fmtRs(fifo.realizedPnL)}`, 18, yPos + 14);
-      doc.text(`Open Carry-Forward MTM: ${fmtRs(fifo.unrealizedMtm)}`, 18, yPos + 20);
+      let weekBrok = 0;
+      trades.forEach(t => {
+        if (t.clientId !== clientId || t.status === 'CANCELLED' || t.tradeType === 'MTM_ROLL') return;
+        const ms = parseTradeDate(t);
+        if (!selWeek.isAll && selWeek.start && (ms < selWeek.start.getTime() || ms > selWeek.end.getTime())) return;
+        weekBrok += Number(t.brokerageAmt) || 0;
+      });
+      doc.text(`Open Carry-Forward MTM: ${fmtRs(fifo.unrealizedMtm)}   |   Brokerage (included in rates): ${fmtPlain(weekBrok)}`, 18, yPos + 20);
       doc.text(`Cash Paid: ${fmtPlain(fifo.cashPaidToClient)}   |   Cash Received: ${fmtPlain(fifo.cashReceivedFromClient)}`, 18, yPos + 26);
 
       doc.setFont(undefined, 'bold');
@@ -3489,6 +3626,7 @@
       doc.setTextColor(51, 65, 85);
       doc.text(`Net Valuation Incl. Open MTM: ${fmtRs(netWithMtm)}`, 18, yPos + 38.5);
 
+      v2PdfFooter(doc, `Bill ${client.id} - ${selWeek.label}`);
       const safeClientName = String(client.name || 'Client').replace(/[^A-Za-z0-9_-]+/g, '_');
       const filename = `Bill_${client.id}_${safeClientName}.pdf`;
       const pdfBlob = doc.output('blob');
@@ -3605,6 +3743,9 @@
         : ((!isManualOverride && cmpInfo.isStale)
           ? `<div style="background:rgba(239,68,68,0.18); border:1px solid var(--red); color:#fecaca; padding:6px 8px; border-radius:6px; margin-top:6px; font-size:11px;">⚠️ <b>Stale Price Warning:</b> This CMP is older than 24 hours (${formatPriceAge(cmpInfo.updatedAtMs)}).</div>`
           : '');
+      const prevWarnHtml = selectedExpiryType === 'PREV'
+        ? `<div style="background:rgba(245,158,11,0.18); border:1px solid var(--amber); color:#fde68a; padding:6px 8px; border-radius:6px; margin-top:6px; font-size:11px;">⚠️ <b>Expired contract (${escapeHtml(prevExp.formatted)}):</b> fakt square-off mate. Price barabar check karo.</div>`
+        : '';
       pendingOrder = { clientObj, contract, side, qty, basePrice, brokerageRate, netRate };
       document.getElementById('orderModalDetails').innerHTML = `
         <div><b>Client:</b> ${escapeHtml(clientObj.id)} - ${escapeHtml(clientObj.name)}</div>
@@ -3616,6 +3757,7 @@
         <div><b>Price Source:</b> ${escapeHtml(srcLabel)}</div>
         <div><b>Net Rate:</b> ₹${netRate.toFixed(2)}</div>
         ${cashWarnHtml}
+        ${prevWarnHtml}
       `;
       document.getElementById('orderModal').style.display = 'flex';
     }
@@ -3645,7 +3787,7 @@
         netRate: netRate,
         timestamp: formattedTimestamp,
         isoDate: now.toISOString(),
-        expiry: selectedExpiryType === 'CURRENT' ? currentExp.formatted : nextExp.formatted,
+        expiry: selectedExpiryType === 'PREV' ? prevExp.formatted : (selectedExpiryType === 'CURRENT' ? currentExp.formatted : nextExp.formatted),
         status: "OPEN",
         cancelReq: false,
         tradeType: "NORMAL",
@@ -4261,5 +4403,1171 @@
     });
 
   </script>
+<script>
+
+// ================= V2: Orders / Watchlist / Limits / Trade Book / Expiry settle =================
+let v2Orders = [];
+let v2Approvals = [];
+let v2Watch = [];
+let v2Seen = new Set();
+let v2Dismissed = new Set();
+let v2Resub = {};
+let v2Sel = new Set();
+let v2SqRows = [];
+let v2BreachCtx = null;
+let v2SettleCtx = null;
+
+const V2_MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+
+function v2LoadLS() {
+  try { v2Orders = JSON.parse(safeGetLS('app_v2_orders', '[]')) || []; } catch { v2Orders = []; }
+  try { v2Approvals = JSON.parse(safeGetLS('app_v2_approvals', '[]')) || []; } catch { v2Approvals = []; }
+  try { v2Watch = JSON.parse(safeGetLS('app_v2_watch', '[]')) || []; } catch { v2Watch = []; }
+  try { v2Seen = new Set(JSON.parse(safeGetLS('app_v2_seen', '[]')) || []); } catch { v2Seen = new Set(); }
+  try { v2Dismissed = new Set(JSON.parse(safeGetLS('app_v2_dismissed', '[]')) || []); } catch { v2Dismissed = new Set(); }
+  try { v2Resub = JSON.parse(safeGetLS('app_v2_resub', '{}')) || {}; } catch { v2Resub = {}; }
+}
+v2LoadLS();
+
+function v2SaveLS() {
+  safeSetLS('app_v2_orders', JSON.stringify(v2Orders));
+  safeSetLS('app_v2_approvals', JSON.stringify(v2Approvals));
+  safeSetLS('app_v2_watch', JSON.stringify(v2Watch));
+  safeSetLS('app_v2_seen', JSON.stringify(Array.from(v2Seen).slice(-400)));
+  safeSetLS('app_v2_dismissed', JSON.stringify(Array.from(v2Dismissed).slice(-400)));
+  safeSetLS('app_v2_resub', JSON.stringify(v2Resub));
+}
+
+function v2Reset() {
+  v2Orders = []; v2Approvals = []; v2Watch = []; v2Seen = new Set(); v2Dismissed = new Set(); v2Resub = {}; v2Sel = new Set();
+  ['app_v2_orders', 'app_v2_approvals', 'app_v2_watch', 'app_v2_seen', 'app_v2_dismissed', 'app_v2_resub'].forEach(k => { try { localStorage.removeItem(k); } catch {} });
+}
+
+function v2Digest() {
+  const hl = [];
+  for (const k in contractPriceMeta) {
+    const m = contractPriceMeta[k];
+    if (m && m.high > 0) hl.push(k + ':' + m.high + ':' + m.low);
+  }
+  return JSON.stringify({ o: v2Orders, a: v2Approvals, w: v2Watch, h: hl });
+}
+
+// ---------- time helpers (IST) ----------
+function v2Ist(ms) {
+  const d = new Date(ms == null ? Date.now() : ms);
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', weekday: 'short' }).formatToParts(d);
+  const o = {};
+  parts.forEach(x => { o[x.type] = x.value; });
+  const wd = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[o.weekday];
+  return { date: o.year + '-' + o.month + '-' + o.day, dmy: o.day + '/' + o.month + '/' + o.year, minutes: Number(o.hour) * 60 + Number(o.minute), weekday: wd, hms: o.hour + ':' + o.minute + ':' + o.second };
+}
+function v2MarketOpen() {
+  const t = v2Ist();
+  return t.weekday >= 1 && t.weekday <= 5 && t.minutes >= 555 && t.minutes < 930;
+}
+function v2FmtMs(ms) {
+  if (!(ms > 0)) return '-';
+  const t = v2Ist(ms);
+  return t.dmy.slice(0, 5) + ' ' + t.hms;
+}
+function v2FmtIso(iso) {
+  if (!iso) return '-';
+  const ms = new Date(iso).getTime();
+  return isNaN(ms) ? '-' : v2FmtMs(ms);
+}
+function v2Dur(ms) {
+  if (!(ms > 0)) return '-';
+  const m = Math.floor(ms / 60000);
+  const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mi = m % 60;
+  return d > 0 ? (d + 'd ' + h + 'h') : (h > 0 ? (h + 'h ' + mi + 'm') : (mi + 'm'));
+}
+function v2Money(v, dec = 0) {
+  const n = Number(v) || 0;
+  return (n >= 0 ? '+₹' : '-₹') + Math.abs(n).toFixed(dec);
+}
+function v2Cls(v) { return Number(v) >= 0 ? 'green' : 'red'; }
+
+// ---------- High / Low ----------
+function v2Meta(contract) {
+  return contractPriceMeta[String(contract || '').toUpperCase()] || null;
+}
+function v2Hl(contract) {
+  const m = v2Meta(contract);
+  if (!m || !(m.high > 0) || !(m.low > 0)) return null;
+  if (m.hlAtMs > 0 && v2Ist(m.hlAtMs).date !== v2Ist().date) return null;
+  return m;
+}
+function v2HlHtml(contract) {
+  const m = v2Hl(contract);
+  if (!m) return '<span style="color:var(--muted); font-size:10px;">High/Low: nathi (Refresh dabavo)</span>';
+  const age = m.hlAtMs > 0 ? formatPriceAge(m.hlAtMs) : '';
+  return '<span style="font-size:10px;">H <b class="green">' + Number(m.high).toFixed(2) + '</b> · L <b class="red">' + Number(m.low).toFixed(2) + '</b>' +
+    (m.open > 0 ? ' · O ' + Number(m.open).toFixed(2) : '') + (m.prev > 0 ? ' · PC ' + Number(m.prev).toFixed(2) : '') +
+    (age ? ' <span style="color:var(--muted);">' + age + '</span>' : '') + '</span>';
+}
+function v2UpdateHlLine() {
+  const el = document.getElementById('v2HlLine');
+  if (!el) return;
+  el.innerHTML = v2HlHtml(buildContractString());
+}
+
+async function v2FetchQuote(contract, silent) {
+  const sym = extractStockSymbol(contract);
+  const mCode = String(contract).split(/\s+/)[1] || '';
+  try {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 15000);
+    const resp = await fetch(PRICES_URL + '?mode=live_price&symbol=' + encodeURIComponent(sym) + '&monthCode=' + encodeURIComponent(mCode) + '&contract=' + encodeURIComponent(contract), { headers: edgeHeaders(false), signal: ctrl.signal });
+    clearTimeout(tid);
+    const data = await resp.json();
+    if (data.status === 'success' && data.price > 0) {
+      saveLivePrice(sym, data.price, contract, data.source || 'CASH_FALLBACK', Number(data.updatedAtMs) > 0 ? Number(data.updatedAtMs) : Date.now(), data.hl || null);
+      return data;
+    }
+  } catch (e) { /* ignore */ }
+  if (!silent) showToast('Bhav mali shakyo nahi: ' + contract);
+  return null;
+}
+
+// order price classification (server pan check kare chhe)
+function v2Classify(contract, side, price) {
+  const m = v2Hl(contract);
+  if (!m) return { err: 'Day High/Low nathi. "Refresh High/Low" dabavo (NSE futures bhav jaruri).' };
+  const hi = Number(m.high), lo = Number(m.low);
+  let dir = '';
+  if (price >= hi + 0.1 - 1e-9) dir = 'UP';
+  else if (price <= lo - 0.1 + 1e-9) dir = 'DOWN';
+  else return { err: 'Bhav Day High (' + hi.toFixed(2) + ') thi 10 paisa upar athva Day Low (' + lo.toFixed(2) + ') thi 10 paisa niche j mukay. Ochhama ochho ' + (hi + 0.1).toFixed(2) + ' (upar) ke vadhama vadhu ' + (lo - 0.1).toFixed(2) + ' (niche).' };
+  const kind = ((side === 'SELL' && dir === 'UP') || (side === 'BUY' && dir === 'DOWN')) ? 'LIMIT' : 'SL';
+  return { dir, kind };
+}
+
+// ---------- sync merge ----------
+function v2ProcessSync(data, isInc) {
+  const merge = (ex, inc) => {
+    if (!isInc) return inc;
+    const m = new Map(ex.map(x => [x.id, x]));
+    inc.forEach(x => m.set(x.id, x));
+    return Array.from(m.values());
+  };
+  if (Array.isArray(data.orders)) v2Orders = merge(v2Orders, data.orders);
+  if (Array.isArray(data.approvals)) v2Approvals = merge(v2Approvals, data.approvals);
+  if (Array.isArray(data.watchlist)) v2Watch = data.watchlist.slice();
+  v2SaveLS();
+  v2CheckNewAlerts();
+}
+
+// ---------- alerts ----------
+function v2Beep() {
+  try {
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const c = new AC();
+    const o = c.createOscillator();
+    const g = c.createGain();
+    o.connect(g); g.connect(c.destination);
+    o.frequency.value = 880; g.gain.value = 0.15;
+    o.start();
+    setTimeout(() => { try { o.stop(); c.close(); } catch (e) { /* ignore */ } }, 350);
+  } catch (e) { /* ignore */ }
+}
+
+function v2TouchedExpired() {
+  const cut = Date.now() - 7 * 86400000;
+  return v2Orders.filter(o => o.status === 'EXPIRED' && o.triggeredAtIso && !o.tradeId && !v2Dismissed.has('x' + o.id) && new Date(o.triggeredAtIso).getTime() > cut);
+}
+
+function v2CheckNewAlerts() {
+  if (!currentSession) return;
+  const trig = v2Orders.filter(o => o.status === 'TRIGGERED' && !v2Seen.has(o.id));
+  const exp = v2TouchedExpired().filter(o => !v2Seen.has('x' + o.id));
+  if (trig.length === 0 && exp.length === 0) return;
+  trig.forEach(o => v2Seen.add(o.id));
+  exp.forEach(o => v2Seen.add('x' + o.id));
+  v2SaveLS();
+  v2Beep();
+  showToast(trig.length > 0 ? ('⚡ ' + trig.length + ' order ni kimat touch thai!') : ('⏰ ' + exp.length + ' touch thayela order expire thai gaya'));
+  v2ShowModal('<h3 style="color:#fbbf24; margin-bottom:8px;">⚡ Order Alert</h3>' + v2OrderAlertItems() +
+    '<button class="btn" style="background:#475569; color:#fff; margin-top:10px;" onclick="v2CloseModal()">Pachhi</button>');
+}
+
+function v2OrderAlertItems() {
+  let html = '';
+  v2Orders.filter(o => o.status === 'TRIGGERED').forEach(o => {
+    html += '<div style="border:1px solid #f59e0b; border-radius:8px; padding:8px; margin-bottom:6px; background:rgba(245,158,11,0.10);">' +
+      '<div><b>⚡ ' + escapeHtml(o.clientId) + '</b> - ' + escapeHtml(o.clientName) + '</div>' +
+      '<div><b>' + escapeHtml(o.contract) + '</b> <span class="' + (o.side === 'BUY' ? 'green' : 'red') + '">' + escapeHtml(o.side) + ' ' + o.qty + '</span> @ ₹' + Number(o.price).toFixed(2) + ' (' + escapeHtml(o.kind) + ')</div>' +
+      '<div style="font-size:10px; color:var(--muted);">Touch: ' + escapeHtml(o.triggeredAt || '-') + ' · 15:30 e expire thashe</div>' +
+      '<div style="margin-top:6px; display:flex; gap:6px;"><button class="btn-share" onclick="v2ConfirmTriggered(\'' + escapeHtml(o.id) + '\')">Confirm @ ₹' + Number(o.price).toFixed(2) + '</button>' +
+      '<button class="btn-cancel" onclick="v2CancelOrder(\'' + escapeHtml(o.id) + '\')">Cancel</button></div></div>';
+  });
+  v2TouchedExpired().forEach(o => {
+    html += '<div style="border:1px solid #64748b; border-radius:8px; padding:8px; margin-bottom:6px; background:rgba(100,116,139,0.12);">' +
+      '<div><b>⏰ ' + escapeHtml(o.clientId) + '</b> - ' + escapeHtml(o.clientName) + ' <span class="amber">(Expired, touched)</span></div>' +
+      '<div><b>' + escapeHtml(o.contract) + '</b> <span class="' + (o.side === 'BUY' ? 'green' : 'red') + '">' + escapeHtml(o.side) + ' ' + o.qty + '</span> @ ₹' + Number(o.price).toFixed(2) + '</div>' +
+      '<div style="font-size:10px; color:var(--muted);">Touch: ' + escapeHtml(o.triggeredAt || '-') + '</div>' +
+      '<div style="margin-top:6px; display:flex; gap:6px;"><button class="btn-share" onclick="v2Reentry(\'' + escapeHtml(o.id) + '\')">એ જ ભાવે ફરી Entry</button>' +
+      '<button class="btn-edit" onclick="v2DismissExp(\'' + escapeHtml(o.id) + '\')">Rehva do</button></div></div>';
+  });
+  return html;
+}
+
+function v2DismissExp(id) {
+  v2Dismissed.add('x' + id);
+  v2SaveLS();
+  v2RenderAlerts();
+  if (document.getElementById('v2Modal').style.display !== 'none') v2CloseModal();
+}
+
+// expiry thayela contract jema position khuli chhe
+function v2ParseExpiryMs(str) {
+  const m = /^([0-9]{1,2})-([A-Z]{3})-([0-9]{4})$/.exec(String(str || '').toUpperCase().trim());
+  if (!m) return 0;
+  const mi = V2_MONTHS.indexOf(m[2]);
+  if (mi < 0) return 0;
+  return Date.UTC(Number(m[3]), mi, Number(m[1]), 10, 1, 0); // 15:31 IST
+}
+function v2ExpiryFromContract(contract) {
+  const mm = /\s([A-Z]{3})-([0-9]{4})\s/.exec(String(contract || '').toUpperCase() + ' ');
+  if (!mm) return '';
+  const mi = V2_MONTHS.indexOf(mm[1]);
+  if (mi < 0) return '';
+  const d = getLastTuesdayOfMonth(Number(mm[2]), mi);
+  return String(d.getDate()).padStart(2, '0') + '-' + mm[1] + '-' + mm[2];
+}
+function v2ExpiredOpen(open) {
+  const map = {};
+  open.forEach(p => {
+    const exp = p.expiry || v2ExpiryFromContract(p.contract);
+    const ms = v2ParseExpiryMs(exp);
+    if (!(ms > 0) || Date.now() < ms) return;
+    if (!map[p.contract]) map[p.contract] = { contract: p.contract, expiry: exp, rows: [] };
+    map[p.contract].rows.push(p);
+  });
+  return Object.values(map);
+}
+
+function v2RenderAlerts() {
+  const bar = document.getElementById('v2AlertBar');
+  if (!bar) return;
+  if (!currentSession) { bar.style.display = 'none'; return; }
+  const isAdmin = currentSession.role === 'admin';
+  let html = v2OrderAlertItems();
+
+  const fifo = v2Fifo();
+  v2ExpiredOpen(fifo.open).forEach(g => {
+    const clientsN = new Set(g.rows.map(r => r.clientId)).size;
+    html += '<div style="border:1px solid #ef4444; border-radius:8px; padding:8px; margin-bottom:6px; background:rgba(239,68,68,0.10);">' +
+      '<div><b>📅 Expiry puri thai:</b> ' + escapeHtml(g.contract) + ' (' + escapeHtml(g.expiry) + ')</div>' +
+      '<div style="font-size:11px;">' + clientsN + ' client ni position khuli chhe — 15:30 na chhella bhave band karvani chhe.</div>' +
+      (isAdmin ? '<div style="margin-top:6px;"><button class="btn-share" onclick="v2SettleStart(\'' + escapeHtml(g.contract) + '\')">Settle (badha client)</button></div>'
+        : '<div style="font-size:10px; color:var(--muted); margin-top:4px;">Admin settle karshe.</div>') + '</div>';
+  });
+
+  if (isAdmin) {
+    v2Approvals.filter(a => a.status === 'PENDING').forEach(a => {
+      html += '<div style="border:1px solid #3b82f6; border-radius:8px; padding:8px; margin-bottom:6px; background:rgba(59,130,246,0.10);">' +
+        '<div><b>🔔 Limit Manjuri</b> · ' + escapeHtml(String(a.branch || '').toUpperCase()) + '</div>' +
+        '<div>' + escapeHtml(a.summary || '') + '</div>' +
+        '<div style="font-size:10px; color:var(--muted);">' + escapeHtml(a.reasons || '') + ' · ' + escapeHtml(a.createdAt || '') + '</div>' +
+        '<div style="margin-top:6px; display:flex; gap:6px;"><button class="btn-share" onclick="v2Decide(\'' + escapeHtml(a.id) + '\',\'APPROVED\')">Approve</button>' +
+        '<button class="btn-cancel" onclick="v2Decide(\'' + escapeHtml(a.id) + '\',\'REJECTED\')">Reject</button></div></div>';
+    });
+  } else {
+    v2Approvals.filter(a => a.status === 'APPROVED' && v2Resub[a.id]).forEach(a => {
+      html += '<div style="border:1px solid #10b981; border-radius:8px; padding:8px; margin-bottom:6px; background:rgba(16,185,129,0.10);">' +
+        '<div><b>✅ Admin e manjuri aapi</b></div><div>' + escapeHtml(a.summary || '') + '</div>' +
+        '<div style="margin-top:6px;"><button class="btn-share" onclick="v2UseApproval(\'' + escapeHtml(a.id) + '\')">Have submit karo</button></div></div>';
+    });
+    v2Approvals.filter(a => a.status === 'REJECTED' && !v2Dismissed.has('a' + a.id) && v2Resub[a.id]).forEach(a => {
+      html += '<div style="border:1px solid #ef4444; border-radius:8px; padding:8px; margin-bottom:6px;">' +
+        '<div><b>❌ Admin e nakari:</b> ' + escapeHtml(a.summary || '') + '</div>' +
+        '<div style="margin-top:6px;"><button class="btn-edit" onclick="v2DismissApproval(\'' + escapeHtml(a.id) + '\')">OK</button></div></div>';
+    });
+  }
+
+  if (!html) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
+  bar.style.display = 'block';
+  bar.innerHTML = html;
+}
+
+function v2DismissApproval(id) {
+  v2Dismissed.add('a' + id);
+  delete v2Resub[id];
+  v2SaveLS();
+  v2RenderAlerts();
+}
+
+// ---------- generic modal ----------
+function v2ShowModal(html) {
+  document.getElementById('v2ModalBody').innerHTML = html;
+  document.getElementById('v2Modal').style.display = 'flex';
+}
+function v2CloseModal() {
+  document.getElementById('v2Modal').style.display = 'none';
+  document.getElementById('v2ModalBody').innerHTML = '';
+}
+
+function v2SyncSoon() {
+  setTimeout(() => syncFromGoogleSheet(false), 300);
+  setTimeout(() => syncFromGoogleSheet(false), 2500);
+}
+
+async function v2Post(payload) {
+  const res = await postToServerRaw(payload, false);
+  if (res.unauthorized) { showToast('Session expired — please login again.'); logout(); return null; }
+  if (res.aborted) return null;
+  return res;
+}
+
+// ---------- FIFO (positions + closed pairs) ----------
+function v2Fifo() {
+  const vis = getVisibleTrades().filter(t => Number(t.qty) > 0).slice().sort((a, b) => parseTradeDate(a) - parseTradeDate(b));
+  const groups = new Map();
+  vis.forEach(t => {
+    const k = t.clientId + '|' + t.contract;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(t);
+  });
+  const pairs = [];
+  const open = [];
+  groups.forEach((list, key) => {
+    const q = [];
+    let inherit = null;
+    list.forEach(t => {
+      let left = Number(t.qty) || 0;
+      const tMs = parseTradeDate(t);
+      const isRoll = t.tradeType === 'MTM_ROLL';
+      while (left > 0 && q.length && q[0].action !== t.action) {
+        const h = q[0];
+        const m = Math.min(h.rem, left);
+        const buy = h.action === 'BUY' ? h : t;
+        const sell = h.action === 'SELL' ? h : t;
+        const gross = (Number(sell.basePrice) - Number(buy.basePrice)) * m;
+        const net = (Number(sell.netRate) - Number(buy.netRate)) * m;
+        pairs.push({
+          clientId: t.clientId, clientName: t.clientName, branch: t.branch, contract: t.contract,
+          entrySide: h.action, qty: m, entryMs: h.ms, exitMs: tMs,
+          entryBase: Number(h.basePrice), exitBase: Number(t.basePrice),
+          gross, net, brok: gross - net,
+          type: (isRoll || h.tradeType === 'MTM_ROLL') ? 'MTM' : (t.tradeType === 'EXPIRY_SETTLE' ? 'EXP' : '')
+        });
+        if (isRoll) inherit = inherit === null ? h.orig : Math.min(inherit, h.orig);
+        h.rem -= m;
+        left -= m;
+        if (h.rem === 0) q.shift();
+      }
+      if (left > 0) {
+        let orig = tMs;
+        if (isRoll && inherit !== null) { orig = inherit; inherit = null; }
+        q.push({ action: t.action, rem: left, ms: tMs, orig, netRate: Number(t.netRate), basePrice: Number(t.basePrice), expiry: t.expiry, tradeType: t.tradeType });
+      }
+    });
+    if (q.length) {
+      let tq = 0, tv = 0;
+      q.forEach(x => { tq += x.rem; tv += x.rem * x.netRate; });
+      const first = list[0];
+      open.push({
+        key, clientId: first.clientId, clientName: first.clientName, branch: first.branch, contract: first.contract,
+        side: q[0].action, qty: tq, avg: tv / tq, sinceMs: q[0].orig, expiry: q[0].expiry || ''
+      });
+    }
+  });
+  return { pairs, open };
+}
+
+// ---------- Open Positions (net) ----------
+function v2RenderPositions() {
+  const tbody = document.getElementById('v2PosBody');
+  if (!tbody) return;
+  const brFilter = document.getElementById('filterTradeBranch') ? document.getElementById('filterTradeBranch').value : 'ALL';
+  const qFilter = (document.getElementById('filterTradeQuery') ? document.getElementById('filterTradeQuery').value : '').trim().toUpperCase();
+  let open = v2Fifo().open;
+  if (brFilter && brFilter !== 'ALL') open = open.filter(p => normalizeBranch(p.branch) === brFilter);
+  if (qFilter) open = open.filter(p => p.clientId.toUpperCase().includes(qFilter) || String(p.clientName).toUpperCase().includes(qFilter) || p.contract.toUpperCase().includes(qFilter));
+  open.sort((a, b) => a.sinceMs - b.sinceMs);
+  const keys = new Set(open.map(p => p.key));
+  Array.from(v2Sel).forEach(k => { if (!keys.has(k)) v2Sel.delete(k); });
+
+  const totEl = document.getElementById('v2PosTotal');
+  const btn = document.getElementById('v2SqBtn');
+  if (btn) btn.innerText = 'Square-off Selected (' + v2Sel.size + ')';
+  if (open.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--muted); padding:14px;">Koi khuli position nathi.</td></tr>';
+    if (totEl) totEl.innerHTML = '';
+    return;
+  }
+  let total = 0, miss = 0;
+  const now = Date.now();
+  tbody.innerHTML = open.map(p => {
+    const info = getCmpInfo(p.contract);
+    let cmpCell = '<span class="red">CMP nathi</span>';
+    let mtmCell = '<span style="color:var(--muted);">-</span>';
+    if (!info.missing) {
+      const cmp = info.price;
+      const mtm = p.side === 'BUY' ? (cmp - p.avg) * p.qty : (p.avg - cmp) * p.qty;
+      const pct = (p.avg * p.qty) > 0 ? (mtm / (p.avg * p.qty)) * 100 : 0;
+      total += mtm;
+      cmpCell = '₹' + cmp.toFixed(2) + ' ' + renderCmpBadge(info);
+      mtmCell = '<span class="' + v2Cls(mtm) + '">' + v2Money(mtm) + '</span><span class="timestamp-text ' + v2Cls(mtm) + '">' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%</span>';
+    } else { miss++; }
+    const k = escapeHtml(p.key);
+    return '<tr>' +
+      '<td><input type="checkbox" style="width:auto; padding:0;" ' + (v2Sel.has(p.key) ? 'checked' : '') + ' data-key="' + k + '" onchange="v2TogglePos(this.dataset.key, this.checked)"></td>' +
+      '<td><b>' + escapeHtml(p.clientId) + '</b> - ' + escapeHtml(p.clientName) + ' <span class="branch-pill">' + escapeHtml(normalizeBranch(p.branch).toUpperCase()) + '</span></td>' +
+      '<td><b>' + escapeHtml(p.contract) + '</b><span class="timestamp-text">Since ' + v2FmtMs(p.sinceMs) + ' · held <b>' + v2Dur(now - p.sinceMs) + '</b></span></td>' +
+      '<td class="' + (p.side === 'BUY' ? 'green' : 'red') + '">' + p.side + ' ' + p.qty + '</td>' +
+      '<td>₹' + p.avg.toFixed(2) + '</td>' +
+      '<td>' + cmpCell + '<span class="timestamp-text">' + v2HlHtml(p.contract) + '</span></td>' +
+      '<td>' + mtmCell + '</td>' +
+      '<td><button class="btn-edit" data-key="' + k + '" onclick="v2StopLoss(this.dataset.key)">SL</button><button class="btn-cancel" data-key="' + k + '" onclick="v2SquareOne(this.dataset.key)">Sq-off</button></td>' +
+      '</tr>';
+  }).join('');
+  if (totEl) {
+    totEl.innerHTML = '(MTM: <span class="' + v2Cls(total) + '">' + v2Money(total) + '</span>' + (miss > 0 ? ' <span class="amber" style="font-size:11px;">(' + miss + ' CMP vagar)</span>' : '') + ')';
+  }
+}
+
+function v2TogglePos(key, on) {
+  if (on) v2Sel.add(key); else v2Sel.delete(key);
+  const btn = document.getElementById('v2SqBtn');
+  if (btn) btn.innerText = 'Square-off Selected (' + v2Sel.size + ')';
+}
+function v2SelectAll(on) {
+  document.querySelectorAll('#v2PosBody input[type=checkbox]').forEach(cb => { cb.checked = on; v2TogglePos(cb.dataset.key, on); });
+}
+function v2SquareSelected() {
+  if (v2Sel.size === 0) return showToast('Pehla position select karo.');
+  v2SquareModal(Array.from(v2Sel));
+}
+function v2SquareOne(key) { v2SquareModal([key]); }
+
+function v2SquareModal(keys) {
+  const open = v2Fifo().open;
+  const rows = keys.map(k => open.find(p => p.key === k)).filter(Boolean);
+  if (rows.length === 0) return showToast('Position malti nathi.');
+  v2SqRows = rows;
+  let html = '<h3 style="color:#38bdf8; margin-bottom:8px;">Square-off (' + rows.length + ')</h3>' +
+    '<div style="font-size:11px; color:var(--muted); margin-bottom:6px;">Bhav (CMP) check karo / badli shako. Confirm karta j badha trade thase.</div>';
+  rows.forEach((p, i) => {
+    const info = getCmpInfo(p.contract);
+    const exitSide = p.side === 'BUY' ? 'SELL' : 'BUY';
+    const prev = (selectedExpiryType === 'PREV' || v2ParseExpiryMs(p.expiry) > 0 && Date.now() >= v2ParseExpiryMs(p.expiry)) ? '<div class="amber" style="font-size:10px;">⚠️ Expire thayelo contract</div>' : '';
+    html += '<div style="border:1px solid var(--border); border-radius:8px; padding:8px; margin-bottom:6px;">' +
+      '<div><b>' + escapeHtml(p.clientId) + '</b> - ' + escapeHtml(p.clientName) + '</div>' +
+      '<div><b>' + escapeHtml(p.contract) + '</b> → <span class="' + (exitSide === 'BUY' ? 'green' : 'red') + '">' + exitSide + ' ' + p.qty + '</span> (avg ₹' + p.avg.toFixed(2) + ')</div>' + prev +
+      '<div style="margin-top:4px;"><input type="number" step="0.05" min="0.05" id="v2SqP_' + i + '" value="' + (info.missing ? '' : Number(info.price).toFixed(2)) + '" placeholder="Bhav"></div>' +
+      (info.missing ? '<div class="red" style="font-size:10px;">CMP nathi — bhav hathe lakho.</div>' : (info.isCash ? '<div class="amber" style="font-size:10px;">Cash bhav chhe (Futures nathi).</div>' : '')) +
+      '</div>';
+  });
+  html += '<div style="display:flex; gap:8px;"><button class="btn btn-primary" style="margin-top:0;" onclick="v2SquareConfirm()">Confirm Square-off</button>' +
+    '<button class="btn" style="background:#475569; color:#fff;" onclick="v2CloseModal()">Cancel</button></div>';
+  v2ShowModal(html);
+}
+
+async function v2SquareConfirm() {
+  const rows = v2SqRows.slice();
+  const prices = rows.map((p, i) => parseFloat(document.getElementById('v2SqP_' + i).value) || 0);
+  if (prices.some(x => !(x > 0))) return showToast('Badha ni bhav lakho.');
+  v2CloseModal();
+  let n = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const p = rows[i];
+    const client = clients.find(c => c.id === p.clientId);
+    if (!client) continue;
+    await v2AddTradeDirect(client, p.contract, p.side === 'BUY' ? 'SELL' : 'BUY', p.qty, prices[i], p.expiry || v2ExpiryFromContract(p.contract));
+    n++;
+  }
+  v2Sel.clear();
+  showToast('Square-off: ' + n + ' trade mokalya.');
+  renderAll();
+  setTimeout(() => syncFromGoogleSheet(false), 1200);
+}
+
+async function v2AddTradeDirect(client, contract, side, qty, base, expiry) {
+  const rate = parseRate(client.rate);
+  const factor = base * (rate / 100);
+  const net = side === 'BUY' ? (base + factor) : (base - factor);
+  const now = new Date();
+  const ts = String(now.getDate()).padStart(2, '0') + '/' + String(now.getMonth() + 1).padStart(2, '0') + '/' + now.getFullYear() + ' ' + now.toLocaleTimeString('en-IN', { hour12: false });
+  const tradeObj = {
+    id: generateShortId('TR_'), clientId: client.id, clientName: client.name, branch: normalizeBranch(client.branch),
+    contract, action: side, qty, basePrice: base, netRate: net, timestamp: ts, isoDate: now.toISOString(), expiry: expiry || '',
+    status: 'OPEN', cancelReq: false, tradeType: 'NORMAL', brokerageRate: rate, brokerageAmt: Number((base * (rate / 100) * qty).toFixed(2))
+  };
+  trades.push(tradeObj);
+  saveState();
+  return syncToGoogleSheet({
+    action: 'add_trade', id: tradeObj.id, timestamp: ts, branch: tradeObj.branch, clientId: client.id, clientName: client.name,
+    contract, side, qty, basePrice: base, netRate: Number(net).toFixed(2), expiry: expiry || ''
+  }, 'trade', tradeObj);
+}
+
+// ---------- Stop-loss from position ----------
+function v2StopLoss(key) {
+  const p = v2Fifo().open.find(x => x.key === key);
+  if (!p) return;
+  const side = p.side === 'BUY' ? 'SELL' : 'BUY';
+  v2OpenOrderForm({ clientId: p.clientId, contract: p.contract, side, qty: p.qty, hint: 'Stop-loss: ' + (p.side === 'BUY' ? 'Long position ' : 'Short position ') + '→ ' + side + ' trigger ' + (p.side === 'BUY' ? 'Day Low thi 10 paisa niche' : 'Day High thi 10 paisa upar') + ' mukay.' });
+}
+
+// ---------- Order form ----------
+function v2FillClientSelect() {
+  const sel = document.getElementById('v2OrdClient');
+  if (!sel) return;
+  const prev = sel.value;
+  const vis = getVisibleClients();
+  sel.innerHTML = vis.length ? vis.map(c => '<option value="' + escapeHtml(c.id) + '">' + escapeHtml(c.id) + ' - ' + escapeHtml(c.name) + '</option>').join('') : '<option value="">-- No Active Clients --</option>';
+  if (prev && vis.some(c => c.id === prev)) sel.value = prev;
+  const dl = document.getElementById('v2StockList');
+  if (dl && dl.options.length !== stockMap.size) {
+    dl.innerHTML = Array.from(stockMap.keys()).sort().map(n => '<option value="' + escapeHtml(n) + '"></option>').join('');
+  }
+}
+
+function v2OrdContract() {
+  const sym = extractStockSymbol(document.getElementById('v2OrdStock').value);
+  if (!sym || !stockMap.has(sym)) return null;
+  const exp = document.getElementById('v2OrdExp').value;
+  const e = exp === 'NEXT' ? nextExp : currentExp;
+  return { sym, contract: sym + ' ' + e.monthCode + ' FUT', expiry: e.formatted };
+}
+
+function v2OpenOrderForm(o) {
+  switchTab('ordersTab');
+  v2FillClientSelect();
+  if (o.clientId) document.getElementById('v2OrdClient').value = o.clientId;
+  if (o.contract) {
+    document.getElementById('v2OrdStock').value = extractStockSymbol(o.contract);
+    const mCode = String(o.contract).split(/\s+/)[1];
+    document.getElementById('v2OrdExp').value = mCode === nextExp.monthCode ? 'NEXT' : 'CURRENT';
+    if (mCode !== nextExp.monthCode && mCode !== currentExp.monthCode) showToast('Expire thayela contract ma order na thay.');
+  } else if (o.sym) {
+    document.getElementById('v2OrdStock').value = o.sym;
+    document.getElementById('v2OrdExp').value = o.exp || 'CURRENT';
+  }
+  if (o.side) document.getElementById('v2OrdSide').value = o.side;
+  const st = stockMap.get(extractStockSymbol(document.getElementById('v2OrdStock').value));
+  document.getElementById('v2OrdQty').value = o.qty || (st ? st.lot : '');
+  document.getElementById('v2OrdPrice').value = '';
+  window._v2OrdHint = o.hint || '';
+  v2OrdUpdateInfo();
+  v2OrdRefresh(true);
+}
+
+function v2OpenOrderFromTerminal() {
+  const cid = document.getElementById('clientSelect').value;
+  const type = selectedExpiryType === 'NEXT' ? 'NEXT' : 'CURRENT';
+  v2OpenOrderForm({ clientId: cid, sym: currentRawStock, exp: type, side: 'BUY', qty: parseInt(document.getElementById('qtyInput').value, 10) || 0 });
+}
+
+function v2OrdUpdateInfo() {
+  const el = document.getElementById('v2OrdInfo');
+  if (!el) return;
+  const c = v2OrdContract();
+  let html = window._v2OrdHint ? '<div class="amber" style="margin-bottom:4px;">' + escapeHtml(window._v2OrdHint) + '</div>' : '';
+  if (!c) { el.innerHTML = html + '<span style="color:var(--muted);">Stock chuno.</span>'; return; }
+  html += '<div><b>' + escapeHtml(c.contract) + '</b> · CMP ' + (getCmpInfo(c.contract).missing ? '-' : '₹' + getCmpInfo(c.contract).price.toFixed(2)) + '</div><div>' + v2HlHtml(c.contract) + '</div>';
+  const price = parseFloat(document.getElementById('v2OrdPrice').value) || 0;
+  const side = document.getElementById('v2OrdSide').value;
+  if (price > 0) {
+    const r = v2Classify(c.contract, side, price);
+    html += r.err ? '<div class="red" style="margin-top:4px;">' + escapeHtml(r.err) + '</div>'
+      : '<div class="green" style="margin-top:4px;">✔ ' + r.kind + ' (' + side + (r.dir === 'UP' ? ', bhav upar touch thaye' : ', bhav niche touch thaye') + ')</div>';
+  } else {
+    const m = v2Hl(c.contract);
+    if (m) html += '<div style="color:var(--muted); margin-top:4px;">Mukay: ≥ ' + (Number(m.high) + 0.1).toFixed(2) + ' (upar) athva ≤ ' + (Number(m.low) - 0.1).toFixed(2) + ' (niche)</div>';
+  }
+  el.innerHTML = html;
+}
+
+async function v2OrdRefresh(silent) {
+  const c = v2OrdContract();
+  if (!c) { if (!silent) showToast('Pehla stock chuno.'); return null; }
+  const d = await v2FetchQuote(c.contract, silent);
+  v2OrdUpdateInfo();
+  renderAll();
+  return d;
+}
+
+async function v2PlaceOrder() {
+  if (!currentSession) return;
+  if (!v2MarketOpen()) return showToast('Bazar band chhe: order fakt 09:15–15:30 (Som–Shukra) ma mukay.');
+  const cid = document.getElementById('v2OrdClient').value;
+  const client = clients.find(c => c.id === cid);
+  if (!client) return showToast('Client chuno.');
+  const c = v2OrdContract();
+  if (!c) return showToast('Valid F&O stock chuno.');
+  const side = document.getElementById('v2OrdSide').value;
+  const qty = parseInt(document.getElementById('v2OrdQty').value, 10) || 0;
+  const price = Number((parseFloat(document.getElementById('v2OrdPrice').value) || 0).toFixed(2));
+  if (qty <= 0) return showToast('Quantity 0 thi vadhare joiye.');
+  if (price <= 0) return showToast('Trigger price lakho.');
+  const q = await v2FetchQuote(c.contract, false);
+  if (!q) return;
+  if (q.source !== 'NSE_FUT') return showToast('NSE Futures bhav nathi (' + (q.source || '?') + '). Limit/SL order mate Futures bhav jaruri (FutProxy setup).');
+  v2OrdUpdateInfo();
+  const r = v2Classify(c.contract, side, price);
+  if (r.err) return showToast(r.err);
+  const ok = await askConfirmModal(client.id + ' - ' + client.name + '\n' + c.contract + '\n' + side + ' ' + qty + ' @ ₹' + price.toFixed(2) + '\n' + r.kind + ' · aaj 15:30 sudhi', 'Order Confirm');
+  if (!ok) return;
+  const res = await v2Post({ action: 'place_order', id: generateShortId('ORD_'), clientId: client.id, contract: c.contract, expiry: c.expiry, side, qty, price });
+  if (!res) return;
+  if (res.ok) {
+    showToast('Order mukayo: ' + (res.data.kind || r.kind) + ' ' + side + ' ' + qty + ' @ ₹' + price.toFixed(2));
+    document.getElementById('v2OrdPrice').value = '';
+    window._v2OrdHint = '';
+    v2OrdUpdateInfo();
+    v2SyncSoon();
+  } else {
+    showToast(res.message || 'Order mukay nahi.');
+  }
+}
+
+// ---------- Order book ----------
+function v2StatusBadge(s) {
+  const col = { PENDING: '#f59e0b', TRIGGERED: '#fbbf24', EXECUTED: '#10b981', CANCELLED: '#94a3b8', EXPIRED: '#94a3b8' }[s] || '#94a3b8';
+  return '<span style="color:' + col + '; font-weight:700;">' + s + '</span>';
+}
+
+function v2RenderOrders() {
+  const tbody = document.getElementById('v2OrdBody');
+  if (!tbody) return;
+  const f = document.getElementById('v2OrdFilter').value;
+  let list = v2Orders.slice().sort((a, b) => String(b.placedAtIso).localeCompare(String(a.placedAtIso)));
+  if (f === 'ACTIVE') list = list.filter(o => o.status === 'PENDING' || o.status === 'TRIGGERED');
+  else if (f !== 'ALL') list = list.filter(o => o.status === f);
+  list = list.slice(0, 150);
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--muted); padding:14px;">Koi order nathi.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(o => {
+    const id = escapeHtml(o.id);
+    let act = '';
+    if (o.status === 'PENDING') act = '<button class="btn-cancel" onclick="v2CancelOrder(\'' + id + '\')">Cancel</button>';
+    else if (o.status === 'TRIGGERED') act = '<button class="btn-share" onclick="v2ConfirmTriggered(\'' + id + '\')">Confirm</button> <button class="btn-cancel" onclick="v2CancelOrder(\'' + id + '\')">Cancel</button>';
+    else if (o.status === 'EXPIRED' && o.triggeredAtIso && !o.tradeId) act = '<button class="btn-share" onclick="v2Reentry(\'' + id + '\')">એ જ ભાવે ફરી Entry</button>';
+    const touch = o.triggeredAt ? '<span class="timestamp-text">Touch: ' + escapeHtml(o.triggeredAt) + '</span>' : '';
+    const exec = o.status === 'EXECUTED' ? '<span class="timestamp-text">Done: ' + escapeHtml(o.executedAt || '') + (o.tradeId ? ' · ' + escapeHtml(o.tradeId) : '') + '</span>' : '';
+    return '<tr>' +
+      '<td>' + escapeHtml(String(o.placedAt || '').slice(0, 5)) + '<span class="timestamp-text">' + escapeHtml(String(o.placedAt || '').slice(11)) + '</span></td>' +
+      '<td><b>' + escapeHtml(o.clientId) + '</b> - ' + escapeHtml(o.clientName) + '</td>' +
+      '<td><b>' + escapeHtml(o.contract) + '</b></td>' +
+      '<td class="' + (o.side === 'BUY' ? 'green' : 'red') + '">' + escapeHtml(o.side) + ' ' + o.qty + '<span class="timestamp-text">@ ₹' + Number(o.price).toFixed(2) + ' · ' + escapeHtml(o.kind) + (o.dir === 'UP' ? ' ↑' : ' ↓') + '</span></td>' +
+      '<td>' + v2StatusBadge(o.status) + touch + exec + '</td>' +
+      '<td style="white-space:normal; max-width:140px; color:var(--muted); font-size:10px;">' + escapeHtml(o.note && o.note !== '-' ? o.note : '') + '</td>' +
+      '<td>' + act + '</td></tr>';
+  }).join('');
+}
+
+async function v2CancelOrder(id) {
+  const ok = await askConfirmModal('Aa order cancel karvo chhe?', 'Cancel Order');
+  if (!ok) return;
+  const res = await v2Post({ action: 'cancel_order', id });
+  if (!res) return;
+  showToast(res.ok ? 'Order cancel thayo.' : (res.message || 'Cancel na thayo.'));
+  if (document.getElementById('v2Modal').style.display !== 'none') v2CloseModal();
+  v2SyncSoon();
+}
+
+async function v2ConfirmTriggered(id) {
+  const o = v2Orders.find(x => x.id === id);
+  if (!o) return;
+  const ok = await askConfirmModal(o.clientId + ' - ' + o.clientName + '\n' + o.contract + '\n' + o.side + ' ' + o.qty + ' @ ₹' + Number(o.price).toFixed(2) + '\n(Order na j bhave, touch time ' + (o.triggeredAt || '-') + ')', 'Order Confirm');
+  if (!ok) return;
+  if (document.getElementById('v2Modal').style.display !== 'none') v2CloseModal();
+  await v2ExecuteOrder(id, '');
+}
+
+async function v2Reentry(id) {
+  const o = v2Orders.find(x => x.id === id);
+  if (!o) return;
+  let warn = '';
+  const touchMs = new Date(o.triggeredAtIso).getTime();
+  const wk = getWeekRange(0).start.getTime();
+  if (touchMs > 0 && touchMs < wk) warn = '\n\n⚠️ Touch tarikh gaya week ni chhe — te week nu bill pehla thi banyu hoy to badlay.';
+  const ok = await askConfirmModal(o.clientId + ' - ' + o.clientName + '\n' + o.contract + '\n' + o.side + ' ' + o.qty + ' @ ₹' + Number(o.price).toFixed(2) + '\nTrade time = touch time: ' + (o.triggeredAt || '-') + warn, 'એ જ ભાવે ફરી Entry');
+  if (!ok) return;
+  if (document.getElementById('v2Modal').style.display !== 'none') v2CloseModal();
+  await v2ExecuteOrder(id, '');
+}
+
+async function v2ExecuteOrder(id, approvalId) {
+  const o = v2Orders.find(x => x.id === id);
+  const res = await v2Post({ action: 'execute_order', id, approvalId: approvalId || '' });
+  if (!res) return;
+  if (res.ok) {
+    showToast('Trade thayo: ' + (o ? o.contract + ' ' + o.side + ' ' + o.qty + ' @ ₹' + Number(o.price).toFixed(2) : ''));
+    v2SyncSoon();
+    return;
+  }
+  if (res.limitBreach && o) {
+    v2BreachModal({ kind: 'ORDER', clientId: o.clientId, contract: o.contract, side: o.side, qty: o.qty, price: o.price, orderId: o.id }, res.data);
+    return;
+  }
+  showToast(res.message || 'Order execute na thayo.');
+  v2SyncSoon();
+}
+
+// ---------- Limit breach / approvals ----------
+function v2OnTradeBreach(payload, local, data) {
+  v2BreachModal({ kind: 'TRADE', clientId: payload.clientId, contract: payload.contract, side: payload.side, qty: payload.qty, price: payload.basePrice, payload, local }, data);
+}
+
+function v2BreachModal(ctx, data) {
+  v2BreachCtx = ctx;
+  const br = (data && Array.isArray(data.breaches)) ? data.breaches : [];
+  v2ShowModal('<h3 style="color:#ef4444; margin-bottom:8px;">⛔ Client Limit tute chhe</h3>' +
+    '<div style="margin-bottom:6px;"><b>' + escapeHtml(ctx.clientId) + '</b> · ' + escapeHtml(ctx.contract) + ' ' + escapeHtml(ctx.side) + ' ' + ctx.qty + '</div>' +
+    '<ul style="margin:0 0 8px 18px; font-size:12px;">' + br.map(b => '<li>' + escapeHtml(b) + '</li>').join('') + '</ul>' +
+    '<div style="font-size:12px; color:var(--muted); margin-bottom:10px;">Admin ne sampark karo. Tame Admin ni manjuri mangi shako chho — manjuri male pachhi "Have submit karo" batan aavshe.</div>' +
+    '<div style="display:flex; gap:8px;"><button class="btn btn-primary" style="margin-top:0;" onclick="v2RequestApproval()">Admin ni manjuri mango</button>' +
+    '<button class="btn" style="background:#475569; color:#fff;" onclick="v2CloseModal()">Close</button></div>');
+}
+
+async function v2RequestApproval() {
+  const ctx = v2BreachCtx;
+  if (!ctx) return;
+  const res = await v2Post({ action: 'request_approval', kind: ctx.kind, clientId: ctx.clientId, contract: ctx.contract, side: ctx.side, qty: ctx.qty, price: ctx.price, orderId: ctx.orderId || '', reasons: ['Client limit'] });
+  if (!res) return;
+  if (res.ok) {
+    v2Resub[res.data.id] = ctx;
+    v2SaveLS();
+    showToast('Admin ne request mokli. Manjuri malvani rah jovo.');
+    v2CloseModal();
+    v2SyncSoon();
+  } else {
+    showToast(res.message || 'Request na gai.');
+  }
+}
+
+async function v2Decide(id, decision) {
+  const res = await v2Post({ action: 'decide_approval', id, decision });
+  if (!res) return;
+  showToast(res.ok ? (decision === 'APPROVED' ? 'Approved ✔' : 'Rejected') : (res.message || 'Na thayu'));
+  v2SyncSoon();
+}
+
+async function v2UseApproval(apId) {
+  const ctx = v2Resub[apId];
+  if (!ctx) return;
+  delete v2Resub[apId];
+  v2SaveLS();
+  v2RenderAlerts();
+  if (ctx.kind === 'ORDER') {
+    await v2ExecuteOrder(ctx.orderId, apId);
+    return;
+  }
+  const client = clients.find(c => c.id === ctx.clientId);
+  if (!client || !ctx.payload) return showToast('Client malyo nahi.');
+  const now = new Date();
+  const ts = String(now.getDate()).padStart(2, '0') + '/' + String(now.getMonth() + 1).padStart(2, '0') + '/' + now.getFullYear() + ' ' + now.toLocaleTimeString('en-IN', { hour12: false });
+  const local = { ...ctx.local, id: generateShortId('TR_'), timestamp: ts, isoDate: now.toISOString() };
+  trades.push(local);
+  saveState();
+  renderAll();
+  await syncToGoogleSheet({ ...ctx.payload, id: local.id, timestamp: ts, approvalId: apId }, 'trade', local);
+  v2SyncSoon();
+}
+
+// ---------- Expiry settle ----------
+function v2SettleStart(contract) {
+  if (!currentSession || currentSession.role !== 'admin') return;
+  const g = v2ExpiredOpen(v2Fifo().open).find(x => x.contract === contract);
+  if (!g) return showToast('Aa contract ma khuli position nathi.');
+  const m = v2Meta(contract);
+  const fin = m && m.finalPrice > 0 ? Number(m.finalPrice) : 0;
+  v2SettleCtx = { contract, fin };
+  let html = '<h3 style="color:#38bdf8; margin-bottom:8px;">Expiry Settle</h3><div><b>' + escapeHtml(contract) + '</b> (' + escapeHtml(g.expiry) + ')</div>' +
+    '<div style="font-size:11px; color:var(--muted); margin:4px 0 8px;">Expiry na 15:30 na chhella bhave badha client ni position band thase (trade time = expiry 15:30).</div>';
+  g.rows.forEach(r => {
+    const exit = r.side === 'BUY' ? 'SELL' : 'BUY';
+    html += '<div style="font-size:12px;">' + escapeHtml(r.clientId) + ' - ' + escapeHtml(r.clientName) + ': <span class="' + (exit === 'BUY' ? 'green' : 'red') + '">' + exit + ' ' + r.qty + '</span></div>';
+  });
+  html += '<div style="margin-top:8px;"><label>Settlement Price ' + (fin > 0 ? '(Server na chhella bhav)' : '(Chhello bhav save nathi — hathe lakho)') + '</label>' +
+    '<input type="number" step="0.05" id="v2SettlePx" value="' + (fin > 0 ? fin.toFixed(2) : '') + '"></div>' +
+    '<div style="display:flex; gap:8px; margin-top:10px;"><button class="btn btn-primary" style="margin-top:0;" onclick="v2SettleConfirm()">Settle All</button>' +
+    '<button class="btn" style="background:#475569; color:#fff;" onclick="v2CloseModal()">Cancel</button></div>';
+  v2ShowModal(html);
+}
+
+async function v2SettleConfirm() {
+  const ctx = v2SettleCtx;
+  if (!ctx) return;
+  const px = parseFloat(document.getElementById('v2SettlePx').value) || 0;
+  if (!(px > 0)) return showToast('Settlement price lakho.');
+  const payload = { action: 'settle_expired', contract: ctx.contract };
+  if (!(ctx.fin > 0) || Math.abs(px - ctx.fin) > 0.0001) payload.price = px;
+  v2CloseModal();
+  const res = await v2Post(payload);
+  if (!res) return;
+  if (res.ok) {
+    showToast('Settle thayu: ' + ctx.contract);
+    forceFullResync();
+    v2SyncSoon();
+  } else {
+    showToast(res.message || 'Settle na thayu.');
+  }
+}
+
+// ---------- Watchlist ----------
+function v2WatchMonthContract(sym) {
+  const e = document.getElementById('v2WatchMonth').value === 'NEXT' ? nextExp : currentExp;
+  return sym + ' ' + e.monthCode + ' FUT';
+}
+
+function v2RenderWatch() {
+  const tbody = document.getElementById('v2WatchBody');
+  if (!tbody) return;
+  if (v2Watch.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:14px;">Watchlist khali chhe. Upar thi script umero.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = v2Watch.map(sym => {
+    const contract = v2WatchMonthContract(sym);
+    const info = getCmpInfo(contract);
+    const m = v2Hl(contract);
+    const meta = v2Meta(contract);
+    let ltp = '<span style="color:var(--muted);">-</span>';
+    let chg = '<span style="color:var(--muted);">-</span>';
+    if (!info.missing) {
+      ltp = '<b>₹' + info.price.toFixed(2) + '</b> ' + renderCmpBadge(info);
+      if (meta && meta.prev > 0) {
+        const pc = ((info.price - meta.prev) / meta.prev) * 100;
+        chg = '<span class="' + v2Cls(pc) + '">' + (pc >= 0 ? '+' : '') + pc.toFixed(2) + '%</span>';
+      }
+    }
+    const s = escapeHtml(sym);
+    return '<tr>' +
+      '<td><b>' + s + '</b></td><td>' + ltp + '</td><td>' + chg + '</td>' +
+      '<td>' + (m ? '<span class="green">' + Number(m.high).toFixed(2) + '</span>' : '-') + '</td>' +
+      '<td>' + (m ? '<span class="red">' + Number(m.low).toFixed(2) + '</span>' : '-') + '</td>' +
+      '<td><button class="btn-share" onclick="v2WatchTrade(\'' + s + '\',\'BUY\')">Buy</button> ' +
+      '<button class="btn-cancel" onclick="v2WatchTrade(\'' + s + '\',\'SELL\')">Sell</button> ' +
+      '<button class="btn-edit" onclick="v2WatchLimit(\'' + s + '\')">Limit</button> ' +
+      '<button class="btn-req" onclick="v2WatchRemove(\'' + s + '\')">✕</button></td></tr>';
+  }).join('');
+}
+
+async function v2WatchAdd() {
+  const inp = document.getElementById('v2WatchInput');
+  const sym = extractStockSymbol(inp.value);
+  if (!sym || !stockMap.has(sym)) return showToast('Valid F&O script lakho.');
+  if (v2Watch.includes(sym)) return showToast('Pehla thi list ma chhe.');
+  if (v2Watch.length >= 40) return showToast('Watchlist ma vadhare ma vadhare 40 script.');
+  const res = await v2Post({ action: 'watch_add', symbol: sym });
+  if (!res) return;
+  if (!res.ok) return showToast(res.message || 'Add na thayu.');
+  v2Watch.push(sym);
+  v2SaveLS();
+  inp.value = '';
+  renderAll();
+  v2FetchQuote(sym + ' ' + currentExp.monthCode + ' FUT', true).then(() => renderAll());
+  v2FetchQuote(sym + ' ' + nextExp.monthCode + ' FUT', true).then(() => renderAll());
+}
+
+async function v2WatchRemove(sym) {
+  const res = await v2Post({ action: 'watch_remove', symbol: sym });
+  if (!res) return;
+  if (!res.ok) return showToast(res.message || 'Remove na thayu.');
+  v2Watch = v2Watch.filter(x => x !== sym);
+  v2SaveLS();
+  renderAll();
+}
+
+async function v2WatchRefresh() {
+  if (v2Watch.length === 0) return;
+  showToast('Watchlist bhav laavu chhu...');
+  const list = v2Watch.slice();
+  for (let i = 0; i < list.length; i += 3) {
+    await Promise.all(list.slice(i, i + 3).map(s => v2FetchQuote(v2WatchMonthContract(s), true)));
+    renderAll();
+  }
+}
+
+function v2WatchTrade(sym, side) {
+  currentRawStock = sym;
+  const st = stockMap.get(sym);
+  toggleExpiry(document.getElementById('v2WatchMonth').value === 'NEXT' ? 'NEXT' : 'CURRENT');
+  if (st) document.getElementById('qtyInput').value = st.lot;
+  switchTab('terminalTab');
+  fetchLivePriceForSymbol(sym, 'priceInput', true);
+  showToast(sym + ': ' + side + ' mate bhav check kari ' + side + ' dabavo.');
+}
+function v2WatchLimit(sym) {
+  v2OpenOrderForm({ sym, exp: document.getElementById('v2WatchMonth').value === 'NEXT' ? 'NEXT' : 'CURRENT', side: 'BUY' });
+}
+
+// ---------- Trade Book ----------
+function v2TbRange() {
+  const p = document.getElementById('v2TbPeriod').value;
+  const now = new Date();
+  const sod = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+  if (p === 'TODAY') return { s: sod, e: Infinity };
+  if (p === 'WEEK') return { s: getWeekRange(0).start.getTime(), e: Infinity };
+  if (p === 'LASTWEEK') return { s: getWeekRange(-1).start.getTime(), e: getWeekRange(0).start.getTime() - 1 };
+  if (p === 'MONTH') return { s: new Date(now.getFullYear(), now.getMonth(), 1).getTime(), e: Infinity };
+  return { s: 0, e: Infinity };
+}
+
+function v2TbData() {
+  const f = v2Fifo();
+  const r = v2TbRange();
+  const cid = document.getElementById('v2TbClient').value;
+  let pairs = f.pairs.filter(p => p.exitMs >= r.s && p.exitMs <= r.e && (cid === 'ALL' || p.clientId === cid));
+  pairs.sort((a, b) => b.exitMs - a.exitMs);
+  return { pairs, open: f.open };
+}
+
+function v2RenderTradeBook() {
+  const body = document.getElementById('v2TbBody');
+  if (!body) return;
+  const sel = document.getElementById('v2TbClient');
+  const prev = sel.value || 'ALL';
+  const vis = getVisibleClients();
+  sel.innerHTML = '<option value="ALL">All Clients</option>' + vis.map(c => '<option value="' + escapeHtml(c.id) + '">' + escapeHtml(c.id) + ' - ' + escapeHtml(c.name) + '</option>').join('');
+  sel.value = (prev === 'ALL' || vis.some(c => c.id === prev)) ? prev : 'ALL';
+
+  const d = v2TbData();
+  let gross = 0, brok = 0, net = 0, wins = 0;
+  const byDay = {}, byClient = {};
+  d.pairs.forEach(p => {
+    gross += p.gross; brok += p.brok; net += p.net;
+    if (p.net > 0) wins++;
+    const day = v2Ist(p.exitMs).dmy;
+    if (!byDay[day]) byDay[day] = { n: 0, gross: 0, brok: 0, net: 0 };
+    byDay[day].n++; byDay[day].gross += p.gross; byDay[day].brok += p.brok; byDay[day].net += p.net;
+    if (!byClient[p.clientId]) byClient[p.clientId] = { name: p.clientName, n: 0, net: 0, brok: 0, mtm: 0 };
+    byClient[p.clientId].n++; byClient[p.clientId].net += p.net; byClient[p.clientId].brok += p.brok;
+  });
+  d.open.forEach(o => {
+    const info = getCmpInfo(o.contract);
+    if (info.missing) return;
+    if (!byClient[o.clientId]) {
+      if (document.getElementById('v2TbClient').value !== 'ALL' && document.getElementById('v2TbClient').value !== o.clientId) return;
+      byClient[o.clientId] = { name: o.clientName, n: 0, net: 0, brok: 0, mtm: 0 };
+    }
+    byClient[o.clientId].mtm += (o.side === 'BUY' ? (info.price - o.avg) : (o.avg - info.price)) * o.qty;
+  });
+
+  document.getElementById('v2TbSummary').innerHTML =
+    '<div class="stat-grid"><div class="stat-box"><div class="stat-label">Net P&L</div><div class="stat-val ' + v2Cls(net) + '">' + v2Money(net) + '</div></div>' +
+    '<div class="stat-box"><div class="stat-label">Gross / Brokerage</div><div class="stat-val" style="font-size:12px;">' + v2Money(gross) + ' / ₹' + brok.toFixed(0) + '</div></div>' +
+    '<div class="stat-box"><div class="stat-label">Closed lots / Win</div><div class="stat-val">' + d.pairs.length + ' / ' + (d.pairs.length ? Math.round(wins * 100 / d.pairs.length) : 0) + '%</div></div></div>';
+
+  const dayRows = Object.keys(byDay).sort((a, b) => {
+    const pa = a.split('/'), pb = b.split('/');
+    return (pb[2] + pb[1] + pb[0]).localeCompare(pa[2] + pa[1] + pa[0]);
+  }).map(k => '<tr><td>' + k + '</td><td>' + byDay[k].n + '</td><td>' + v2Money(byDay[k].gross) + '</td><td>₹' + byDay[k].brok.toFixed(0) + '</td><td class="' + v2Cls(byDay[k].net) + '">' + v2Money(byDay[k].net) + '</td></tr>').join('');
+  document.getElementById('v2TbDay').innerHTML = dayRows || '<tr><td colspan="5" style="color:var(--muted); text-align:center;">-</td></tr>';
+
+  const cRows = Object.keys(byClient).sort().map(k => '<tr><td><b>' + escapeHtml(k) + '</b> - ' + escapeHtml(byClient[k].name) + '</td><td>' + byClient[k].n + '</td><td>₹' + byClient[k].brok.toFixed(0) + '</td><td class="' + v2Cls(byClient[k].net) + '">' + v2Money(byClient[k].net) + '</td><td class="' + v2Cls(byClient[k].mtm) + '">' + v2Money(byClient[k].mtm) + '</td></tr>').join('');
+  document.getElementById('v2TbClientTbl').innerHTML = cRows || '<tr><td colspan="5" style="color:var(--muted); text-align:center;">-</td></tr>';
+
+  if (d.pairs.length === 0) {
+    body.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--muted); padding:14px;">Koi band thayela trade nathi.</td></tr>';
+    return;
+  }
+  body.innerHTML = d.pairs.slice(0, 400).map(p => {
+    const exitSide = p.entrySide === 'BUY' ? 'SELL' : 'BUY';
+    return '<tr>' +
+      '<td><b>' + escapeHtml(p.clientId) + '</b> - ' + escapeHtml(p.clientName) + '</td>' +
+      '<td><b>' + escapeHtml(p.contract) + '</b>' + (p.type ? ' <span class="branch-pill">' + p.type + '</span>' : '') + '</td>' +
+      '<td class="' + (p.entrySide === 'BUY' ? 'green' : 'red') + '">' + p.entrySide + ' ' + p.qty + '<span class="timestamp-text">@ ₹' + p.entryBase.toFixed(2) + '</span></td>' +
+      '<td class="' + (exitSide === 'BUY' ? 'green' : 'red') + '">' + exitSide + '<span class="timestamp-text">@ ₹' + p.exitBase.toFixed(2) + '</span></td>' +
+      '<td>' + v2FmtMs(p.entryMs) + '<span class="timestamp-text">→ ' + v2FmtMs(p.exitMs) + '</span></td>' +
+      '<td>' + v2Dur(p.exitMs - p.entryMs) + '</td>' +
+      '<td>₹' + p.brok.toFixed(2) + '</td>' +
+      '<td class="' + v2Cls(p.net) + '">' + v2Money(p.net, 2) + '</td></tr>';
+  }).join('');
+}
+
+function v2TbCsv() {
+  const d = v2TbData();
+  const rows = [['Client', 'Name', 'Contract', 'EntrySide', 'Qty', 'EntryPrice', 'ExitPrice', 'EntryTime', 'ExitTime', 'HeldMin', 'Gross', 'Brokerage', 'Net']];
+  d.pairs.forEach(p => rows.push([p.clientId, p.clientName, p.contract, p.entrySide, p.qty, p.entryBase.toFixed(2), p.exitBase.toFixed(2), v2FmtMs(p.entryMs), v2FmtMs(p.exitMs), Math.round((p.exitMs - p.entryMs) / 60000), p.gross.toFixed(2), p.brok.toFixed(2), p.net.toFixed(2)]));
+  const csv = rows.map(r => r.map(x => '"' + String(x).split('"').join('""') + '"').join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'tradebook.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ---------- Client limits ----------
+function v2LimitText(c) {
+  const parts = [];
+  if (c.limitMaxQty > 0) parts.push('Qty ≤ ' + c.limitMaxQty);
+  if (c.limitMaxExposure > 0) parts.push('Exposure ≤ ₹' + c.limitMaxExposure);
+  if (c.limitMaxLoss > 0) parts.push('Loss ≤ ₹' + c.limitMaxLoss);
+  return parts.length ? 'Limit: ' + parts.join(' · ') : 'No limit';
+}
+
+function v2LimitsOpen(cid) {
+  if (!currentSession || currentSession.role !== 'admin') return;
+  const c = clients.find(x => x.id === cid);
+  if (!c) return;
+  window._v2LimCid = cid;
+  const val = (v) => (v === null || v === undefined || v === '') ? '' : v;
+  v2ShowModal('<h3 style="color:#38bdf8; margin-bottom:8px;">Risk Limits</h3><div style="margin-bottom:8px;"><b>' + escapeHtml(c.id) + '</b> - ' + escapeHtml(c.name) + '</div>' +
+    '<label>Max Qty per contract (khali = limit nahi)</label><input type="number" id="v2LimQty" min="0" value="' + val(c.limitMaxQty) + '">' +
+    '<label style="margin-top:8px;">Max Exposure ₹ (khali = limit nahi)</label><input type="number" id="v2LimExp" min="0" value="' + val(c.limitMaxExposure) + '">' +
+    '<label style="margin-top:8px;">Max Loss ₹ (realized + open MTM + cash) (khali = limit nahi)</label><input type="number" id="v2LimLoss" min="0" value="' + val(c.limitMaxLoss) + '">' +
+    '<div style="font-size:10px; color:var(--muted); margin-top:6px;">Fakat position VADHARTA trade par lagu. Square-off kyarey atkashe nahi.</div>' +
+    '<div style="display:flex; gap:8px; margin-top:10px;"><button class="btn btn-primary" style="margin-top:0;" onclick="v2LimitsSave()">Save</button>' +
+    '<button class="btn" style="background:#475569; color:#fff;" onclick="v2CloseModal()">Cancel</button></div>');
+}
+
+async function v2LimitsSave() {
+  const c = clients.find(x => x.id === window._v2LimCid);
+  if (!c) return;
+  const g = (id) => { const s = document.getElementById(id).value.trim(); return s === '' ? null : Number(s); };
+  const payload = { action: 'update_client', id: c.id, name: c.name, mobile: c.mobile, rate: c.rate, limitMaxQty: g('v2LimQty'), limitMaxExposure: g('v2LimExp'), limitMaxLoss: g('v2LimLoss') };
+  v2CloseModal();
+  const res = await v2Post(payload);
+  if (!res) return;
+  showToast(res.ok ? 'Limit save thayi.' : (res.message || 'Save na thayu.'));
+  forceFullResync();
+  v2SyncSoon();
+}
+
+// ---------- master render ----------
+function renderV2() {
+  if (!currentSession) return;
+  const vis = (id) => { const el = document.getElementById(id); return el && el.style.display !== 'none'; };
+  v2FillClientSelect();
+  v2UpdateHlLine();
+  v2RenderPositions();
+  v2RenderAlerts();
+  if (vis('ordersTab')) { v2RenderOrders(); v2OrdUpdateInfo(); }
+  if (vis('watchTab')) v2RenderWatch();
+  if (vis('tradeBookTab')) v2RenderTradeBook();
+}
+
+
+// ================= PDF: footer + Sub-broker report =================
+function v2PdfFooter(doc, label) {
+  const n = doc.getNumberOfPages();
+  const now = new Date();
+  const stamp = now.toLocaleDateString('en-IN') + ' ' + now.toLocaleTimeString('en-IN', { hour12: false });
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i);
+    doc.setDrawColor(203, 213, 225);
+    doc.line(14, 285, 196, 285);
+    doc.setFontSize(7.5);
+    doc.setFont(undefined, 'normal');
+    doc.setTextColor(100, 116, 139);
+    doc.text(label + '  |  Generated ' + stamp, 14, 290);
+    doc.text('Page ' + i + ' / ' + n, 196, 290, { align: 'right' });
+  }
+}
+
+async function v2BrokerPdf(branchId) {
+  if (!currentSession || currentSession.role !== 'admin') return;
+  const br = branches.find(b => b.id === branchId);
+  if (!br) return;
+  if (!window.jspdf || !window.jspdf.jsPDF) return showToast('PDF library load nathi thai (internet check karo).');
+  const sel = document.getElementById('subBrokerPeriodFilter');
+  const periodVal = sel ? sel.value : 'THIS_WEEK';
+  const periodLabel = sel ? sel.options[sel.selectedIndex].text : 'This Week';
+  let pStart = 0, pEnd = Infinity, rangeTxt = 'All time';
+  if (periodVal === 'THIS_WEEK' || periodVal === 'LAST_WEEK') {
+    const w = getWeekRange(periodVal === 'THIS_WEEK' ? 0 : -1);
+    pStart = w.start.getTime(); pEnd = w.end.getTime(); rangeTxt = w.label;
+  } else if (periodVal === 'THIS_MONTH') {
+    const now = new Date();
+    pStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0).getTime();
+    pEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999).getTime();
+    rangeTxt = new Date(pStart).toLocaleDateString('en-IN') + ' to ' + new Date(pEnd).toLocaleDateString('en-IN');
+  }
+  const byClient = {}, byDay = {};
+  let total = 0, nTrades = 0;
+  getVisibleTrades().forEach(t => {
+    if (normalizeBranch(t.branch) !== branchId || t.tradeType === 'MTM_ROLL') return;
+    const ms = parseTradeDate(t);
+    if (periodVal !== 'ALL' && ms > 0 && (ms < pStart || ms > pEnd)) return;
+    const amt = (t.brokerageAmt !== undefined && !isNaN(Number(t.brokerageAmt))) ? Number(t.brokerageAmt) : Math.abs(Number(t.netRate) - Number(t.basePrice || t.netRate)) * (Number(t.qty) || 0);
+    if (!byClient[t.clientId]) byClient[t.clientId] = { name: t.clientName, n: 0, qty: 0, turn: 0, brok: 0 };
+    const c = byClient[t.clientId];
+    c.n++; c.qty += Number(t.qty) || 0; c.turn += (Number(t.qty) || 0) * (Number(t.basePrice) || Number(t.netRate) || 0); c.brok += amt;
+    const dk = shortDateOnly(t.timestamp);
+    if (!byDay[dk]) byDay[dk] = { n: 0, brok: 0 };
+    byDay[dk].n++; byDay[dk].brok += amt;
+    total += amt; nTrades++;
+  });
+  const share = parseFloat(String(br.sharePct || '0').replace('%', '')) || 0;
+  const payout = total * share / 100;
+  const adminNet = total - payout;
+  const rs = (v) => 'Rs. ' + Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, 210, 32, 'F');
+  doc.setTextColor(56, 189, 248); doc.setFontSize(15); doc.setFont(undefined, 'bold');
+  doc.text('SUB-BROKER BROKERAGE STATEMENT', 14, 13);
+  doc.setTextColor(226, 232, 240); doc.setFontSize(9.5); doc.setFont(undefined, 'normal');
+  doc.text('Period: ' + periodLabel + ' (' + rangeTxt + ')', 14, 21);
+  doc.text('Prepared by: Rajkot HQ', 14, 27);
+  doc.setTextColor(255, 255, 255); doc.setFont(undefined, 'bold'); doc.setFontSize(11);
+  doc.text('Branch: ' + br.name, 196, 15, { align: 'right' });
+  doc.setFontSize(9); doc.setFont(undefined, 'normal');
+  doc.text('Operator: ' + (br.operatorName || '-') + '  |  Share: ' + share + '%', 196, 22, { align: 'right' });
+
+  let y = 40;
+  doc.setFillColor(248, 250, 252); doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(14, y, 182, 26, 2, 2, 'FD');
+  const box = (x, label, val, col) => {
+    doc.setTextColor(100, 116, 139); doc.setFontSize(8); doc.setFont(undefined, 'normal'); doc.text(label, x, y + 8);
+    doc.setTextColor(col[0], col[1], col[2]); doc.setFontSize(11); doc.setFont(undefined, 'bold'); doc.text(val, x, y + 16);
+  };
+  box(18, 'TOTAL BROKERAGE', rs(total), [15, 23, 42]);
+  box(70, 'SUB-BROKER PAYOUT (' + share + '%)', rs(payout), [180, 83, 9]);
+  box(135, 'HQ NET', rs(adminNet), [5, 150, 105]);
+  doc.setTextColor(100, 116, 139); doc.setFontSize(8); doc.setFont(undefined, 'normal');
+  doc.text('Trades counted: ' + nTrades + ' (Friday MTM roll entries excluded)', 18, y + 23);
+  y += 34;
+
+  doc.setTextColor(15, 23, 42); doc.setFontSize(11); doc.setFont(undefined, 'bold');
+  doc.text('1. Client-wise Brokerage', 14, y); y += 3;
+  const cRows = Object.keys(byClient).sort().map(k => [k + ' - ' + byClient[k].name, String(byClient[k].n), String(byClient[k].qty), rs(byClient[k].turn), rs(byClient[k].brok), rs(byClient[k].brok * share / 100)]);
+  if (cRows.length === 0) cRows.push(['No trades in this period', '', '', '', '', '']);
+  else cRows.push(['TOTAL', String(nTrades), '', '', rs(total), rs(payout)]);
+  doc.autoTable({
+    startY: y, margin: { left: 14, right: 14 },
+    head: [['Client', 'Trades', 'Qty', 'Turnover', 'Brokerage', 'Sub-Broker Share']], body: cRows, theme: 'grid',
+    styles: { fontSize: 8.5, cellPadding: 2.2, textColor: [15, 23, 42] },
+    headStyles: { fillColor: [226, 232, 240], textColor: [15, 23, 42], fontStyle: 'bold' },
+    columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right', fontStyle: 'bold' }, 5: { halign: 'right', fontStyle: 'bold' } },
+    didParseCell: function (d) { if (d.section === 'body' && d.row.index === cRows.length - 1 && cRows.length > 1) { d.cell.styles.fontStyle = 'bold'; d.cell.styles.fillColor = [241, 245, 249]; } }
+  });
+  y = doc.lastAutoTable.finalY + 8;
+  if (y > 240) { doc.addPage(); y = 18; }
+  doc.setTextColor(15, 23, 42); doc.setFontSize(11); doc.setFont(undefined, 'bold');
+  doc.text('2. Day-wise Brokerage', 14, y); y += 3;
+  const dKeys = Object.keys(byDay).sort((a, b) => { const pa = a.split('/'), pb = b.split('/'); return (pa[2] + pa[1] + pa[0]).localeCompare(pb[2] + pb[1] + pb[0]); });
+  const dRows = dKeys.map(k => [k, String(byDay[k].n), rs(byDay[k].brok)]);
+  if (dRows.length === 0) dRows.push(['-', '', '']);
+  doc.autoTable({
+    startY: y, margin: { left: 14, right: 14 },
+    head: [['Date', 'Trades', 'Brokerage']], body: dRows, theme: 'grid',
+    styles: { fontSize: 8.5, cellPadding: 2.2, textColor: [15, 23, 42] },
+    headStyles: { fillColor: [226, 232, 240], textColor: [15, 23, 42], fontStyle: 'bold' },
+    columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right', fontStyle: 'bold' } }
+  });
+  v2PdfFooter(doc, 'Sub-Broker Statement ' + br.name + ' - ' + periodLabel);
+  const filename = 'SubBroker_' + String(br.name || branchId).replace(/[^A-Za-z0-9_-]+/g, '_') + '_' + periodVal + '.pdf';
+  const file = new File([doc.output('blob')], filename, { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Brokerage Statement - ' + br.name, text: 'Brokerage statement ' + periodLabel }); return; }
+    catch (err) { if (err && err.name === 'AbortError') return; }
+  }
+  doc.save(filename);
+  showToast('PDF downloaded: ' + filename);
+}
+</script>
 </body>
 </html>
