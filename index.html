@@ -607,7 +607,8 @@
           </div>
         </div>
       </div>
-      <button class="btn btn-primary" onclick="settleFridayMTM()">Settle Friday MTM & Roll Carry-Forward</button>
+      <button class="btn btn-primary" style="background:#16a34a;" onclick="v2MtmAllOpen()">Settle ALL Open Contracts (Friday MTM) - ek sathe</button>
+      <button class="btn btn-primary" style="margin-top:8px; opacity:.85;" onclick="settleFridayMTM()">Fakt aa ek contract no Settle & Roll</button>
       <div style="border-top:1px solid var(--border); margin-top:14px; padding-top:12px;">
         <div style="font-size:12px; font-weight:700; color:var(--amber); margin-bottom:8px;">Settle Expired Contract (Final Expiry Square-off)</div>
         <div class="form-grid">
@@ -623,7 +624,8 @@
             </div>
           </div>
         </div>
-        <button class="btn" style="background:var(--amber); color:#0f172a; margin-top:8px;" onclick="settleExpiredContract()">Settle Expired Contract</button>
+        <button class="btn" style="background:#16a34a; color:#fff; margin-top:8px;" onclick="v2ExpAllOpen()">Settle ALL Expired Contracts - ek sathe</button>
+        <button class="btn" style="background:var(--amber); color:#0f172a; margin-top:8px; opacity:.85;" onclick="settleExpiredContract()">Fakt aa ek Expired Contract Settle</button>
       </div>
     </div>
   </div>
@@ -3508,7 +3510,7 @@
       doc.text(`Client: ${client.id} - ${client.name}`, 196, 15, { align: 'right' });
       doc.setFontSize(9);
       doc.setFont(undefined, 'normal');
-      doc.text(`Mobile: ${client.mobile || '-'} | Brok: ${parseRate(client.rate)}%`, 196, 22, { align: 'right' });
+      doc.text(`Mobile: ${client.mobile || '-'}`, 196, 22, { align: 'right' });
 
       let yPos = 40;
       if (fifo.hasProvisionalCmp) {
@@ -3610,14 +3612,7 @@
       doc.setFont(undefined, 'normal');
       const obLine = !selWeek.isAll ? `Opening: ${fmtRs(fifo.openingBalance)}  |  ` : '';
       doc.text(`${obLine}Weekly Realized: ${fmtRs(fifo.realizedPnL)}`, 18, yPos + 14);
-      let weekBrok = 0;
-      trades.forEach(t => {
-        if (t.clientId !== clientId || t.status === 'CANCELLED' || t.tradeType === 'MTM_ROLL') return;
-        const ms = parseTradeDate(t);
-        if (!selWeek.isAll && selWeek.start && (ms < selWeek.start.getTime() || ms > selWeek.end.getTime())) return;
-        weekBrok += Number(t.brokerageAmt) || 0;
-      });
-      doc.text(`Open Carry-Forward MTM: ${fmtRs(fifo.unrealizedMtm)}   |   Brokerage (included in rates): ${fmtPlain(weekBrok)}`, 18, yPos + 20);
+      doc.text(`Open Carry-Forward MTM: ${fmtRs(fifo.unrealizedMtm)}`, 18, yPos + 20);
       doc.text(`Cash Paid: ${fmtPlain(fifo.cashPaidToClient)}   |   Cash Received: ${fmtPlain(fifo.cashReceivedFromClient)}`, 18, yPos + 26);
 
       doc.setFont(undefined, 'bold');
@@ -5895,6 +5890,155 @@ async function v2LedgerReverseGo(lid) {
   v2CloseModal();
   renderAll();
   showToast('Reverse entry thai gayi.');
+  v2SyncSoon();
+}
+
+// ---------- Settle ALL: Friday MTM roll + expired ----------
+function v2MtmOpenContracts() {
+  const map = {};
+  clients.filter(c => c.active !== false).forEach(c => {
+    trades.filter(t => t.clientId === c.id && t.status !== 'CANCELLED').forEach(t => {
+      const k = t.contract;
+      if (!map[k]) map[k] = { contract: k, per: {} };
+      map[k].per[c.id] = (map[k].per[c.id] || 0) + (t.action === 'BUY' ? t.qty : -t.qty);
+    });
+  });
+  const out = [];
+  Object.values(map).forEach(g => {
+    let n = 0, q = 0;
+    Object.values(g.per).forEach(v => { if (v !== 0) { n++; q += Math.abs(v); } });
+    if (n > 0) out.push({ contract: g.contract, clients: n, qty: q });
+  });
+  return out.sort((a, b) => a.contract.localeCompare(b.contract));
+}
+
+function v2MtmAllOpen() {
+  if (!currentSession || currentSession.role !== 'admin') return;
+  const list = v2MtmOpenContracts();
+  if (!list.length) return showToast('Koi open carry-forward contract nathi.');
+  const now = new Date();
+  const todayStr = String(now.getDate()).padStart(2, '0') + '/' + String(now.getMonth() + 1).padStart(2, '0') + '/' + now.getFullYear();
+  let h = '<h3 style="color:#38bdf8; margin-bottom:6px;">Friday MTM - badha contract (' + list.length + ')</h3>' +
+    '<div style="font-size:11px; color:var(--muted); margin-bottom:8px;">Bhav (CMP) check karo / badli shako. Confirm karta j badha contract no roll thase (0% brokerage).</div>';
+  list.forEach((g, i) => {
+    const info = getCmpInfo(g.contract);
+    const already = trades.some(t => t.status !== 'CANCELLED' && t.contract === g.contract && t.tradeType === 'MTM_ROLL' && shortDateOnly(t.timestamp) === todayStr);
+    let warn = '';
+    if (already) warn = '<span style="color:#f87171;">Aaje roll thai gayo - skip</span>';
+    else if (info.missing) warn = '<span style="color:#f87171;">Bhav nathi - lakho</span>';
+    else if (info.isCash) warn = '<span style="color:#fbbf24;">Cash bhav (FUT nathi)</span>';
+    else if (info.isStale) warn = '<span style="color:#fbbf24;">Juno bhav (' + escapeHtml(formatPriceAge(info.updatedAtMs)) + ')</span>';
+    h += '<div style="border-top:1px solid var(--border); padding:6px 0;">' +
+      '<div style="font-size:12px;"><b>' + escapeHtml(g.contract) + '</b> - ' + g.clients + ' client, qty ' + g.qty + ' ' + warn + '</div>' +
+      '<input type="number" step="0.05" min="0.05" id="v2MtmPx' + i + '" value="' + (!info.missing ? Number(info.price).toFixed(2) : '') + '"' + (already ? ' disabled' : '') + '></div>';
+  });
+  h += '<div style="display:flex; gap:8px; margin-top:10px;"><button class="btn btn-primary" style="margin-top:0; padding:10px;" onclick="v2MtmAllConfirm()">Settle ALL & Roll</button>' +
+    '<button class="btn" style="background:#475569; color:#fff; padding:10px;" onclick="v2CloseModal()">Cancel</button></div>';
+  window.v2MtmAllList = list;
+  v2ShowModal(h);
+}
+
+async function v2MtmRollOne(contract, closePrice) {
+  const now = new Date();
+  const todayStr = String(now.getDate()).padStart(2, '0') + '/' + String(now.getMonth() + 1).padStart(2, '0') + '/' + now.getFullYear();
+  const targets = [];
+  clients.filter(c => c.active !== false).forEach(c => {
+    let netQty = 0, expiry = '';
+    trades.filter(t => t.clientId === c.id && t.contract === contract && t.status !== 'CANCELLED').forEach(t => {
+      netQty += (t.action === 'BUY' ? t.qty : -t.qty);
+      if (t.expiry) expiry = t.expiry;
+    });
+    if (netQty !== 0) targets.push({ client: c, netQty, expiry });
+  });
+  const tsClose = todayStr + ' ' + now.toLocaleTimeString('en-IN', { hour12: false });
+  const reopenTime = new Date(now.getTime() + 1000);
+  const tsOpen = todayStr + ' ' + reopenTime.toLocaleTimeString('en-IN', { hour12: false });
+  let okCount = 0;
+  for (const item of targets) {
+    const c = item.client;
+    const absQty = Math.abs(item.netQty);
+    const mk = (side, ts, iso) => ({
+      id: generateShortId('TR_'), clientId: c.id, clientName: c.name, branch: normalizeBranch(c.branch), contract: contract,
+      action: side, qty: absQty, basePrice: closePrice, netRate: closePrice, timestamp: ts, isoDate: iso, expiry: item.expiry,
+      status: 'OPEN', cancelReq: false, tradeType: 'MTM_ROLL', brokerageRate: 0, brokerageAmt: 0
+    });
+    const closeTrade = mk(item.netQty > 0 ? 'SELL' : 'BUY', tsClose, now.toISOString());
+    const reopenTrade = mk(item.netQty > 0 ? 'BUY' : 'SELL', tsOpen, reopenTime.toISOString());
+    trades.push(closeTrade, reopenTrade);
+    const pl = (t) => ({
+      action: 'add_trade', isMtmRoll: true, tradeType: 'MTM_ROLL', id: t.id, timestamp: t.timestamp, branch: t.branch,
+      clientId: t.clientId, clientName: t.clientName, contract: t.contract, side: t.action, qty: t.qty,
+      basePrice: closePrice, netRate: closePrice.toFixed(2), expiry: item.expiry
+    });
+    const ok1 = await syncToGoogleSheet(pl(closeTrade), 'trade', closeTrade);
+    const ok2 = await syncToGoogleSheet(pl(reopenTrade), 'trade', reopenTrade);
+    if (ok1 && ok2) okCount++;
+  }
+  saveLivePrice(extractStockSymbol(contract), closePrice, contract, 'MANUAL_FUT', Date.now());
+  await syncToGoogleSheet({ action: 'save_contract_rate', contract: contract, symbol: extractStockSymbol(contract), expiry: '', price: closePrice });
+  return { clients: targets.length, ok: okCount };
+}
+
+async function v2MtmAllConfirm() {
+  const list = window.v2MtmAllList || [];
+  const jobs = [];
+  for (let i = 0; i < list.length; i++) {
+    const el = document.getElementById('v2MtmPx' + i);
+    if (!el || el.disabled) continue;
+    const px = parseFloat(el.value) || 0;
+    if (!(px > 0)) return showToast(list[i].contract + ' no bhav lakho!');
+    jobs.push({ contract: list[i].contract, px });
+  }
+  if (!jobs.length) return showToast('Roll karva jevu kai nathi.');
+  v2CloseModal();
+  showToast('Roll chalu... ' + jobs.length + ' contract');
+  let done = 0, cl = 0;
+  for (const j of jobs) {
+    const r = await v2MtmRollOne(j.contract, j.px);
+    done++; cl += r.clients;
+  }
+  saveState();
+  renderAll();
+  showToast('Friday MTM: ' + done + ' contract, ' + cl + ' client position roll thai.');
+}
+
+function v2ExpAllOpen() {
+  if (!currentSession || currentSession.role !== 'admin') return;
+  const list = v2ExpiredOpen(v2Fifo().open);
+  if (!list.length) return showToast('Koi expired contract ma position nathi.');
+  let h = '<h3 style="color:#fbbf24; margin-bottom:6px;">Expiry Settle - badha (' + list.length + ')</h3>' +
+    '<div style="font-size:11px; color:var(--muted); margin-bottom:8px;">Expiry na 15:30 na chhella bhave badha client ni position band thase.</div>';
+  list.forEach((g, i) => {
+    const m = v2Meta(g.contract);
+    const fin = m && m.finalPrice > 0 ? Number(m.finalPrice) : 0;
+    h += '<div style="border-top:1px solid var(--border); padding:6px 0;">' +
+      '<div style="font-size:12px;"><b>' + escapeHtml(g.contract) + '</b> (' + escapeHtml(g.expiry) + ') - ' + g.rows.length + ' client ' + (fin > 0 ? '' : '<span style="color:#f87171;">bhav lakho</span>') + '</div>' +
+      '<input type="number" step="0.05" id="v2ExpPx' + i + '" value="' + (fin > 0 ? fin.toFixed(2) : '') + '"></div>';
+  });
+  h += '<div style="display:flex; gap:8px; margin-top:10px;"><button class="btn btn-primary" style="margin-top:0; padding:10px;" onclick="v2ExpAllConfirm()">Settle ALL</button>' +
+    '<button class="btn" style="background:#475569; color:#fff; padding:10px;" onclick="v2CloseModal()">Cancel</button></div>';
+  window.v2ExpAllList = list.map(g => ({ contract: g.contract, fin: (v2Meta(g.contract) && v2Meta(g.contract).finalPrice > 0) ? Number(v2Meta(g.contract).finalPrice) : 0 }));
+  v2ShowModal(h);
+}
+
+async function v2ExpAllConfirm() {
+  const list = window.v2ExpAllList || [];
+  const jobs = [];
+  for (let i = 0; i < list.length; i++) {
+    const px = parseFloat((document.getElementById('v2ExpPx' + i) || {}).value) || 0;
+    if (!(px > 0)) return showToast(list[i].contract + ' no bhav lakho!');
+    const payload = { action: 'settle_expired', contract: list[i].contract };
+    if (!(list[i].fin > 0) || Math.abs(px - list[i].fin) > 0.0001) payload.price = px;
+    jobs.push({ contract: list[i].contract, payload });
+  }
+  v2CloseModal();
+  let ok = 0; const bad = [];
+  for (const j of jobs) {
+    const res = await v2Post(j.payload);
+    if (res && res.ok) ok++; else bad.push(j.contract + (res && res.message ? ' (' + res.message + ')' : ''));
+  }
+  showToast('Expiry settle: ' + ok + '/' + jobs.length + (bad.length ? ' - na thayu: ' + bad.join(', ') : ''));
+  forceFullResync();
   v2SyncSoon();
 }
 </script>
