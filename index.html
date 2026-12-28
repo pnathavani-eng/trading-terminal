@@ -310,7 +310,7 @@
       <h2 style="color:#38bdf8; font-size:18px; margin-bottom:6px;">NSE F&O Terminal</h2>
       <p id="lockStatusMsg" style="color:var(--muted); font-size:11px; margin-bottom:16px;">Enter Password / PIN to unlock</p>
       <div class="price-row" style="margin-bottom:14px;">
-        <input type="password" id="pinInput" placeholder="Password or PIN" style="text-align:center; font-size:16px;">
+        <input type="text" id="pinUser" value="terminal" autocomplete="username" style="display:none;" tabindex="-1" aria-hidden="true"><input type="password" id="pinInput" placeholder="Password or PIN" autocomplete="current-password" style="text-align:center; font-size:16px;">
         <button type="button" class="btn-mini" onclick="togglePassVis('pinInput', this)">Show</button>
       </div>
       <button class="btn btn-primary" id="loginBtn" onclick="verifyLogin()">Login</button>
@@ -1168,10 +1168,10 @@
       if (!currentSession) return;
       inactivityTimer = setTimeout(() => {
         if (currentSession) {
-          showToast("Logged out due to 5 mins of inactivity.");
+          showToast("Logged out due to 4 hours of inactivity.");
           logout();
         }
-      }, 5 * 60 * 1000);
+      }, 4 * 60 * 60 * 1000);
     }
     ['mousemove', 'keypress', 'keydown', 'click', 'scroll', 'touchstart'].forEach(ev => {
       document.addEventListener(ev, resetInactivityTimer, { passive: true });
@@ -6041,6 +6041,36 @@ async function v2ExpAllConfirm() {
   forceFullResync();
   v2SyncSoon();
 }
+
+// ---------- Session restore (page refresh par logout na thay) ----------
+async function v2RestoreSession() {
+  if (!sessionToken || currentSession) return;
+  const msg = document.getElementById('lockStatusMsg');
+  if (msg) msg.innerText = 'Session restore thai rahyu chhe...';
+  try {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 12000);
+    const resp = await fetch(API_URL, {
+      method: 'POST', headers: edgeHeaders(true),
+      body: JSON.stringify({ action: 'whoami', token: sessionToken }), signal: ctrl.signal
+    });
+    clearTimeout(tid);
+    const data = await resp.json();
+    if (data.status === 'success' && data.session) {
+      currentSession = data.session;
+      completeLogin();
+      return;
+    }
+    // session expire thayu / invalid: token kadhi nakho, password maango
+    sessionToken = '';
+    try { localStorage.removeItem('app_session_token_v1'); } catch {}
+    if (msg) msg.innerText = 'Session purun thayu - Password nakho';
+  } catch (e) {
+    // network problem: token rakho, user retry kari shake
+    if (msg) msg.innerText = 'Server na malyu - Password nakhi login karo (ke refresh karo)';
+  }
+}
+window.addEventListener('load', () => { v2RestoreSession(); });
 </script>
 </body>
 </html>
