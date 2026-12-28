@@ -682,6 +682,7 @@
               <th>Paid (Debit)</th>
               <th>Rcvd / MTM (Credit)</th>
               <th>Remarks</th>
+              <th>Action</th>
             </tr>
           </thead>
           <tbody id="ledgerHistoryBody"></tbody>
@@ -2476,7 +2477,7 @@
         .reverse();
 
       if (visibleLedger.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:14px;">No cash entries yet.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--muted); padding:14px;">No cash entries yet.</td></tr>`;
         return;
       }
 
@@ -2488,6 +2489,9 @@
           <td class="red">${l.debit > 0 ? '₹' + l.debit.toFixed(2) : '-'}</td>
           <td class="green">${l.credit > 0 ? '₹' + l.credit.toFixed(2) : '-'}</td>
           <td>${escapeHtml(l.remarks)}</td>
+          <td>${(isAdmin && !String(l.remarks || '').startsWith('Reverse of ') && !ledger.some(x => String(x.remarks || '').startsWith('Reverse of ' + l.id)))
+            ? `<button class="btn-mini" style="background:#b45309; color:#fff;" onclick="v2LedgerReverse('${escapeHtml(l.id)}')">Reverse</button>`
+            : (String(l.remarks || '').startsWith('Reverse of ') ? '<span style="color:var(--muted); font-size:11px;">Reversed</span>' : (isAdmin ? '<span style="color:var(--muted); font-size:11px;">Reversed</span>' : ''))}</td>
         </tr>
       `).join('');
     }
@@ -4069,6 +4073,7 @@
     }
 
     function openRemoveClientModal(id) {
+      if (typeof v2RemoveClientOpen === 'function') return v2RemoveClientOpen(id);
       const fifo = computeClientFIFO(id);
       if (fifo.openLots > 0) {
         return showToast(`Blocked: Client ${id} has ${fifo.openLots} open carry-forward qty!`);
@@ -5745,6 +5750,152 @@ async function v2KotakTest() {
     const d = await resp.json();
     v2ShowModal('<h3 style="color:#38bdf8;">Kotak Test</h3><div style="font-size:11px; white-space:pre-wrap; word-break:break-all;">' + escapeHtml(JSON.stringify(d, null, 1).slice(0, 2500)) + '</div><button class="btn" style="background:#475569; color:#fff; margin-top:10px;" onclick="v2CloseModal()">Close</button>');
   } catch (e) { showToast('Test na thayo.'); }
+}
+
+// ---------- Client Remove (settle + remove from one place) ----------
+function v2RemoveClientOpen(id) {
+  const c = clients.find(x => x.id === id);
+  if (!c) return;
+  const fifo = computeClientFIFO(id);
+  const open = v2Fifo().open.filter(p => p.clientId === id);
+  const pend = v2Orders.filter(o => o.clientId === id && (o.status === 'PENDING' || o.status === 'TRIGGERED'));
+  const bal = Number(fifo.netBalance) || 0;
+  const hasBal = Math.abs(bal) > 0.01;
+  let h = '<h3 style="color:#f87171; margin-bottom:6px;">Client Remove: ' + escapeHtml(id) + ' - ' + escapeHtml(c.name) + '</h3>';
+  let blocked = false;
+
+  if (open.length) {
+    blocked = true;
+    h += '<div style="border:1px solid #ef4444; border-radius:8px; padding:8px; margin:8px 0;">' +
+      '<div style="color:#f87171; font-weight:700; font-size:12px; margin-bottom:4px;">1) Open sauda baki chhe - pehla square-off karo</div>';
+    open.forEach(p => {
+      h += '<div style="font-size:12px;">' + escapeHtml(p.contract) + ' - ' + escapeHtml(p.side) + ' ' + p.qty + ' @ ' + Number(p.avg).toFixed(2) + '</div>';
+    });
+    h += '<button class="btn btn-primary" style="margin-top:8px; padding:9px; font-size:12px;" onclick="v2RemoveClientSquare(\'' + escapeHtml(id) + '\')">Square-off karo</button></div>';
+  }
+
+  if (pend.length) {
+    blocked = true;
+    h += '<div style="border:1px solid #f59e0b; border-radius:8px; padding:8px; margin:8px 0;">' +
+      '<div style="color:#fbbf24; font-weight:700; font-size:12px; margin-bottom:4px;">2) Pending order: ' + pend.length + ' - pehla cancel karo</div>';
+    pend.forEach(o => {
+      h += '<div style="font-size:12px;">' + escapeHtml(String(o.contract || '')) + ' ' + escapeHtml(String(o.side || '')) + ' ' + escapeHtml(String(o.qty || '')) + ' @ ' + escapeHtml(String(o.price || '')) + ' (' + escapeHtml(String(o.status)) + ')</div>';
+    });
+    h += '<button class="btn" style="margin-top:8px; padding:9px; font-size:12px; background:#b45309; color:#fff;" onclick="v2RemoveClientCancelOrders(\'' + escapeHtml(id) + '\')">Badha order cancel karo</button></div>';
+  }
+
+  if (hasBal) {
+    const toPay = bal > 0; // client ne aapvana
+    h += '<div style="border:1px solid #38bdf8; border-radius:8px; padding:8px; margin:8px 0;">' +
+      '<div style="color:#38bdf8; font-weight:700; font-size:12px; margin-bottom:4px;">' + (blocked ? '3' : '1') + ') Hisab baki: ' + (toPay ? '+' : '-') + '\u20b9' + Math.abs(bal).toFixed(2) + '</div>' +
+      '<div style="font-size:12px; color:var(--muted);">' + (toPay ? 'Client ne aapvana baki (Paid to Client entry thase)' : 'Client pase thi levana baki (Received from Client entry thase)') + '</div>';
+    if (!blocked) {
+      h += '<button class="btn btn-primary" style="margin-top:8px; padding:9px; font-size:12px;" onclick="v2RemoveClientGo(\'' + escapeHtml(id) + '\', true)">\u20b9' + Math.abs(bal).toFixed(2) + (toPay ? ' Paid' : ' Received') + ' entry karo + Remove</button>';
+    }
+    h += '</div>';
+  } else if (!blocked) {
+    h += '<div style="font-size:12px; color:#34d399; margin:8px 0;">Koi sauda / order / hisab baki nathi. Trade history audit mate rahese.</div>' +
+      '<button class="btn btn-cancel" style="padding:10px; font-size:13px;" onclick="v2RemoveClientGo(\'' + escapeHtml(id) + '\', false)">Yes, Remove</button>';
+  }
+  h += '<button class="btn" style="margin-top:8px; background:#475569; color:#fff; padding:10px; font-size:13px;" onclick="v2CloseModal()">Close</button>';
+  v2ShowModal(h);
+}
+
+function v2RemoveClientSquare(id) {
+  const keys = v2Fifo().open.filter(p => p.clientId === id).map(p => p.key);
+  v2CloseModal();
+  if (keys.length) v2SquareModal(keys);
+}
+
+async function v2RemoveClientCancelOrders(id) {
+  const pend = v2Orders.filter(o => o.clientId === id && (o.status === 'PENDING' || o.status === 'TRIGGERED'));
+  for (const o of pend) {
+    const res = await v2Post({ action: 'cancel_order', id: o.id });
+    if (!res || !res.ok) { showToast((res && res.message) || 'Order cancel na thayo.'); break; }
+    o.status = 'CANCELLED';
+  }
+  v2SaveLS();
+  v2RemoveClientOpen(id);
+  v2SyncSoon();
+}
+
+async function v2RemoveClientGo(id, settle) {
+  const c = clients.find(x => x.id === id);
+  if (!c) return;
+  const fifo = computeClientFIFO(id);
+  const bal = Number(fifo.netBalance) || 0;
+  if (fifo.openLots > 0) { showToast('Open position baki chhe!'); return v2RemoveClientOpen(id); }
+  if (settle && Math.abs(bal) > 0.01) {
+    const amt = Number(Math.abs(bal).toFixed(2));
+    const paid = bal > 0;
+    const now = new Date();
+    const dateStr = String(now.getDate()).padStart(2, '0') + '/' + String(now.getMonth() + 1).padStart(2, '0') + '/' + now.getFullYear();
+    const entry = {
+      id: generateShortId('LED_'), date: dateStr, clientId: c.id, clientName: c.name,
+      branch: normalizeBranch(c.branch),
+      type: paid ? 'PAID_TO_CLIENT' : 'RECEIVED_FROM_CLIENT',
+      debit: paid ? amt : 0, credit: paid ? 0 : amt,
+      remarks: 'Final settlement - client removed'
+    };
+    ledger.push(entry);
+    saveState();
+    await syncToGoogleSheet({
+      action: 'add_ledger', id: entry.id, date: entry.date, clientId: entry.clientId, clientName: entry.clientName,
+      branch: entry.branch, type: entry.type, debit: entry.debit, credit: entry.credit, remarks: entry.remarks
+    }, 'ledger', entry);
+  }
+  const res = await v2Post({ action: 'remove_client', id });
+  if (!res) return;
+  if (!res.ok) { showToast('Blocked: ' + (res.message || 'Error')); return v2RemoveClientOpen(id); }
+  c.active = false;
+  saveState();
+  v2CloseModal();
+  renderAll();
+  if (typeof autoGenerateClientId === 'function') autoGenerateClientId();
+  showToast('Client ' + id + ' remove thayo.');
+}
+
+// ---------- Ledger Reverse (admin) ----------
+function v2LedgerReverse(lid) {
+  const l = ledger.find(x => x.id === lid);
+  if (!l) return;
+  const amt = (Number(l.debit) || 0) > 0 ? Number(l.debit) : Number(l.credit);
+  const wasDebit = (Number(l.debit) || 0) > 0;
+  v2ShowModal('<h3 style="color:#fbbf24; margin-bottom:6px;">Ledger Reverse</h3>' +
+    '<div style="font-size:12px; margin-bottom:8px;">' + escapeHtml(l.clientId) + ' - ' + escapeHtml(l.clientName) + '<br>' + escapeHtml(l.type) + ' \u20b9' + amt.toFixed(2) + ' (' + escapeHtml(l.date) + ')<br>' +
+    '<span style="color:var(--muted);">Sami entry thase: ' + (wasDebit ? 'Received from Client' : 'Paid to Client') + ' \u20b9' + amt.toFixed(2) + '. Jooni entry audit mate rahese.</span></div>' +
+    '<label>Admin Password</label><input type="password" id="v2RevPin" placeholder="Admin Password / PIN">' +
+    '<div style="display:flex; gap:8px; margin-top:10px;"><button class="btn btn-primary" style="padding:10px; font-size:13px;" onclick="v2LedgerReverseGo(\'' + escapeHtml(lid) + '\')">Reverse karo</button>' +
+    '<button class="btn" style="background:#475569; color:#fff; padding:10px; font-size:13px;" onclick="v2CloseModal()">Cancel</button></div>');
+}
+
+async function v2LedgerReverseGo(lid) {
+  const l = ledger.find(x => x.id === lid);
+  if (!l) return;
+  const pin = (document.getElementById('v2RevPin').value || '').trim();
+  if (!pin) return showToast('Admin Password nakho!');
+  const wasDebit = (Number(l.debit) || 0) > 0;
+  const amt = wasDebit ? Number(l.debit) : Number(l.credit);
+  const now = new Date();
+  const dateStr = String(now.getDate()).padStart(2, '0') + '/' + String(now.getMonth() + 1).padStart(2, '0') + '/' + now.getFullYear();
+  const entry = {
+    id: generateShortId('LED_'), date: dateStr, clientId: l.clientId, clientName: l.clientName, branch: normalizeBranch(l.branch),
+    type: wasDebit ? 'RECEIVED_FROM_CLIENT' : 'PAID_TO_CLIENT',
+    debit: wasDebit ? 0 : amt, credit: wasDebit ? amt : 0,
+    remarks: 'Reverse of ' + l.id + ' (' + l.type + ')'
+  };
+  const res = await v2Post({
+    action: 'add_ledger', id: entry.id, clientId: entry.clientId, type: entry.type,
+    debit: entry.debit, credit: entry.credit, remarks: entry.remarks, reverseOf: l.id, adminPin: pin
+  });
+  if (!res) return;
+  if (!res.ok) return showToast(res.message || 'Reverse na thayu.');
+  ledger.push(entry);
+  saveState();
+  v2CloseModal();
+  renderAll();
+  showToast('Reverse entry thai gayi.');
+  v2SyncSoon();
 }
 </script>
 </body>
