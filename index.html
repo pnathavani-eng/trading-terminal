@@ -345,11 +345,14 @@
     <div class="login-box">
       <h2 style="color:#38bdf8; font-size:18px; margin-bottom:6px;">NSE F&O Terminal</h2>
       <p id="lockStatusMsg" style="color:var(--muted); font-size:11px; margin-bottom:16px;">Enter Password / PIN to unlock</p>
-      <div class="price-row" style="margin-bottom:14px;">
-        <input type="text" id="pinUser" value="terminal" autocomplete="username" style="display:none;" tabindex="-1" aria-hidden="true"><input type="password" id="pinInput" placeholder="Password or PIN" autocomplete="current-password" style="text-align:center; font-size:16px;">
-        <button type="button" class="btn-mini" onclick="togglePassVis('pinInput', this)">Show</button>
-      </div>
-      <button class="btn btn-primary" id="loginBtn" onclick="verifyLogin()">Login</button>
+      <form id="loginForm" autocomplete="on" onsubmit="event.preventDefault(); verifyLogin(); return false;">
+        <input type="text" id="pinUser" name="username" value="terminal" autocomplete="username" style="position:absolute; left:-9999px; width:1px; height:1px; opacity:0;" tabindex="-1" aria-hidden="true">
+        <div class="price-row" style="margin-bottom:14px;">
+          <input type="password" id="pinInput" name="password" placeholder="Password or PIN" autocomplete="current-password" style="text-align:center; font-size:16px;">
+          <button type="button" class="btn-mini" onclick="togglePassVis('pinInput', this)">Show</button>
+        </div>
+        <button type="submit" class="btn btn-primary" id="loginBtn">Login</button>
+      </form>
     </div>
   </div>
 
@@ -361,6 +364,7 @@
     </div>
     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
       <span class="sync-badge" id="syncStatusBadge">Synced</span>
+      <button onclick="syncFromGoogleSheet(true)" style="background:#1e3a8a; border:1px solid #3b82f6; color:#bfdbfe; padding:4px 10px; border-radius:4px; font-size:11px; cursor:pointer;">&#8635; Refresh</button>
       <span id="branchBadge" class="branch-badge admin-badge">HO: RAJKOT</span>
       <button onclick="logout()" style="background:none; border:1px solid var(--border); color:var(--muted); padding:4px 8px; border-radius:4px; font-size:11px; cursor:pointer;">Logout</button>
     </div>
@@ -460,7 +464,7 @@
 
     <div class="card">
       <div class="card-title"><span>Order Book</span>
-        <select id="v2OrdFilter" style="width:auto;" onchange="v2RenderOrders()"><option value="ACTIVE">Active</option><option value="ALL">All</option><option value="EXECUTED">Executed</option><option value="CANCELLED">Cancelled</option><option value="EXPIRED">Expired</option></select>
+        <select id="v2OrdFilter" style="width:auto;" onchange="v2RenderOrders()"><option value="ALL">Badha (aaj)</option><option value="ACTIVE">Pending</option><option value="EXECUTED">Executed</option><option value="CANCELLED">Cancelled</option><option value="EXPIRED">Expired</option></select>
       </div>
       <div id="v2OrdBody"></div>
     </div>
@@ -1148,7 +1152,6 @@
         }
         if (currentSession) safeSetLS('app_last_user_v1', currentSession.branchId);
       } catch {}
-      document.getElementById('pinInput').value = '';
       document.getElementById('lockStatusMsg').innerText = "Enter Password to unlock";
       document.getElementById('loginScreen').style.display = 'none';
       resetInactivityTimer();
@@ -1217,9 +1220,7 @@
     ['mousemove', 'keypress', 'keydown', 'click', 'scroll', 'touchstart'].forEach(ev => {
       document.addEventListener(ev, resetInactivityTimer, { passive: true });
     });
-    document.getElementById('pinInput').addEventListener('keypress', (e) => {
-      if (e.key === 'Enter') verifyLogin();
-    });
+
 
 
     function isAnyModalOpen() {
@@ -5066,27 +5067,46 @@ function v2RenderOrders() {
   const tbody = document.getElementById('v2OrdBody');
   if (!tbody) return;
   const f = document.getElementById('v2OrdFilter').value;
-  let list = v2Orders.slice().sort((a, b) => String(b.placedAtIso).localeCompare(String(a.placedAtIso)));
-  if (v2CF) list = list.filter(o => o.clientId === v2CF);
-  if (f === 'ACTIVE') list = list.filter(o => o.status === 'PENDING' || o.status === 'TRIGGERED');
-  else if (f !== 'ALL') list = list.filter(o => o.status === f);
+  const todayIst = v2Ist().date;
+  const weekAgo = Date.now() - 7 * 86400000;
+  const isoDay = (iso) => { const ms = new Date(iso).getTime(); return ms > 0 ? v2Ist(ms).date : ''; };
+  let list = v2Orders.map(o => ({ kind: 'ORDER', iso: String(o.placedAtIso || ''), o }));
+  const doneIds = new Set(v2Orders.map(o => o.tradeId).filter(Boolean));
+  trades.forEach(t => {
+    if (t.status === 'CANCELLED' || t.tradeType === 'MTM_ROLL' || doneIds.has(t.id)) return;
+    list.push({ kind: 'TRADE', iso: String(t.isoDate || ''), t });
+  });
+  if (v2CF) list = list.filter(x => (x.o ? x.o.clientId : x.t.clientId) === v2CF);
+  const act = (x) => x.o && (x.o.status === 'PENDING' || x.o.status === 'TRIGGERED');
+  if (f === 'ALL') list = list.filter(x => act(x) || isoDay(x.iso) === todayIst);
+  else if (f === 'ACTIVE') list = list.filter(act);
+  else if (f === 'EXECUTED') list = list.filter(x => (x.t || (x.o && x.o.status === 'EXECUTED')) && new Date(x.iso).getTime() >= weekAgo);
+  else list = list.filter(x => x.o && x.o.status === f);
+  list.sort((a, b) => String(b.iso).localeCompare(String(a.iso)));
   list = list.slice(0, 150);
   if (list.length === 0) {
-    tbody.innerHTML = '<div style="text-align:center; color:var(--muted); padding:14px;">Koi order nathi.</div>';
+    tbody.innerHTML = '<div style="text-align:center; color:var(--muted); padding:14px;">Koi order / trade nathi.</div>';
     return;
   }
-  tbody.innerHTML = list.map(o => {
+  tbody.innerHTML = list.map(x => {
+    if (x.t) {
+      const t = x.t;
+      const baseP = Number(t.basePrice) > 0 ? Number(t.basePrice) : Number(t.netRate);
+      return '<div class="dcard"><div class="r1"><div><div class="ttl">' + escapeHtml(t.contract) + '</div><div class="sub"><b>' + escapeHtml(t.clientId) + '</b> - ' + escapeHtml(t.clientName) + ' · ' + escapeHtml(t.timestamp) + '</div></div><div><span style="color:#10b981; font-weight:700;">EXECUTED</span><div class="sub">Market</div></div></div>' +
+        '<div style="margin-top:6px; font-size:13px;"><span class="pill ' + (t.action === 'BUY' ? 'buy' : 'sell') + '">' + escapeHtml(t.action) + ' ' + t.qty + '</span> &nbsp;@ ₹' + baseP.toFixed(2) + '</div></div>';
+    }
+    const o = x.o;
     const id = escapeHtml(o.id);
-    let act = '';
-    if (o.status === 'PENDING') act = '<button class="btn-cancel" onclick="v2CancelOrder(\'' + id + '\')">Cancel</button>';
-    else if (o.status === 'TRIGGERED') act = '<button class="btn-share" onclick="v2ConfirmTriggered(\'' + id + '\')">Confirm</button> <button class="btn-cancel" onclick="v2CancelOrder(\'' + id + '\')">Cancel</button>';
-    else if (o.status === 'EXPIRED' && o.triggeredAtIso && !o.tradeId) act = '<button class="btn-share" onclick="v2Reentry(\'' + id + '\')">એ જ ભાવે ફરી Entry</button>';
+    let actb = '';
+    if (o.status === 'PENDING') actb = '<button class="btn-cancel" onclick="v2CancelOrder(\'' + id + '\')">Cancel</button>';
+    else if (o.status === 'TRIGGERED') actb = '<button class="btn-share" onclick="v2ConfirmTriggered(\'' + id + '\')">Confirm</button> <button class="btn-cancel" onclick="v2CancelOrder(\'' + id + '\')">Cancel</button>';
+    else if (o.status === 'EXPIRED' && o.triggeredAtIso && !o.tradeId) actb = '<button class="btn-share" onclick="v2Reentry(\'' + id + '\')">એ જ ભાવે ફરી Entry</button>';
     const touch = o.triggeredAt ? '<div class="sub">Touch: ' + escapeHtml(o.triggeredAt) + '</div>' : '';
     const exec = o.status === 'EXECUTED' ? '<div class="sub">Done: ' + escapeHtml(o.executedAt || '') + (o.tradeId ? ' · ' + escapeHtml(o.tradeId) : '') + '</div>' : '';
     const note = (o.note && o.note !== '-') ? '<div class="sub">' + escapeHtml(o.note) + '</div>' : '';
     return '<div class="dcard"><div class="r1"><div><div class="ttl">' + escapeHtml(o.contract) + '</div><div class="sub"><b>' + escapeHtml(o.clientId) + '</b> - ' + escapeHtml(o.clientName) + ' · ' + escapeHtml(String(o.placedAt || '')) + '</div></div><div>' + v2StatusBadge(o.status) + '</div></div>' +
-      '<div style="margin-top:6px; font-size:13px;"><span class="pill ' + (o.side === 'BUY' ? 'buy' : 'sell') + '">' + escapeHtml(o.side) + ' ' + o.qty + '</span> &nbsp;@ ₹' + Number(o.price).toFixed(2) + ' · ' + escapeHtml(o.kind) + (o.dir === 'UP' ? ' ↑' : ' ↓') + '</div>' +
-      touch + exec + note + (act ? '<div class="acts">' + act + '</div>' : '') + '</div>';
+      '<div style="margin-top:6px; font-size:13px;"><span class="pill ' + (o.side === 'BUY' ? 'buy' : 'sell') + '">' + escapeHtml(o.side) + ' ' + o.qty + '</span> &nbsp;@ ₹' + Number(o.price).toFixed(2) + ' · ' + escapeHtml(o.kind) + (o.dir === 'UP' ? ' ↑' : ' ↓') + (o.reduceOnly ? ' · <span class="amber">Position band karva</span>' : '') + '</div>' +
+      touch + exec + note + (actb ? '<div class="acts">' + actb + '</div>' : '') + '</div>';
   }).join('');
 }
 
@@ -5267,7 +5287,8 @@ function v2BoxHtml(p, st) {
     '<div class="exp-pill' + (st.type === 'MKT' ? ' active' : '') + '" id="' + p + 'TypeMKT" onclick="v2BoxSet(\'' + p + '\',\'type\',\'MKT\')">Market (tarat)</div>' +
     '<div class="exp-pill' + (st.type === 'TRG' ? ' active' : '') + '" id="' + p + 'TypeTRG" onclick="v2BoxSet(\'' + p + '\',\'type\',\'TRG\')">Limit / Stop-loss</div></div>' +
     '<div class="form-grid" style="margin-top:8px;"><div><label>Quantity</label><input type="number" id="' + p + 'Qty" min="1" step="1" value="' + (st.qty || lot) + '"></div>' +
-    '<div id="' + p + 'PriceWrap" style="' + (st.type === 'TRG' ? '' : 'display:none;') + '"><label>Trigger Price</label><input type="number" id="' + p + 'Price" step="0.05" min="0.05" oninput="v2BoxUpdate(\'' + p + '\')"></div></div>' +
+    '<div id="' + p + 'PriceWrap" style="' + (st.type === 'TRG' ? '' : 'display:none;') + '"><label>Trigger Price</label><input type="number" id="' + p + 'Price" step="0.05" min="0.05" oninput="v2BoxUpdate(\'' + p + '\')"></div>' +
+    '<div id="' + p + 'MPriceWrap" style="' + (st.type === 'TRG' ? 'display:none;' : '') + '"><label>Bhav (khali = CMP)</label><input type="number" id="' + p + 'MPrice" step="0.05" min="0.05" placeholder="Auto: CMP"></div></div>' +
     '<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px;"><button class="btn btn-buy" onclick="v2BoxGo(\'' + p + '\',\'BUY\')">BUY</button><button class="btn btn-sell" onclick="v2BoxGo(\'' + p + '\',\'SELL\')">SELL</button></div>' +
     (st.canRemove ? '<div style="margin-top:10px;"><button class="btn-req" onclick="v2WatchRemove(\'' + escapeHtml(st.sym) + '\')">🗑 Watchlist mathi kaadho</button></div>' : '') +
     '</div>';
@@ -5285,6 +5306,8 @@ function v2BoxSet(p, key, val) {
     ['MKT', 'TRG'].forEach(k => { const el = document.getElementById(p + 'Type' + k); if (el) el.classList.toggle('active', k === val); });
     const pw = document.getElementById(p + 'PriceWrap');
     if (pw) pw.style.display = val === 'TRG' ? '' : 'none';
+    const mw = document.getElementById(p + 'MPriceWrap');
+    if (mw) mw.style.display = val === 'TRG' ? 'none' : '';
   }
   v2BoxUpdate(p);
 }
@@ -5338,9 +5361,12 @@ async function v2BoxGo(p, side) {
     if (done && p === 'mb') v2CloseModal();
     return;
   }
-  const q = await v2FetchQuote(c.contract, false);
-  if (!q) return;
-  const warn = q.source !== 'NSE_FUT' ? '\n⚠️ Cash bhav (Futures nathi)' : '';
+  const mpEl = document.getElementById(p + 'MPrice');
+  const manual = mpEl ? Number((parseFloat(mpEl.value) || 0).toFixed(2)) : 0;
+  let q;
+  if (manual > 0) q = { price: manual, source: 'MANUAL_FUT' };
+  else { q = await v2FetchQuote(c.contract, false); if (!q) return; }
+  const warn = manual > 0 ? '\n✍️ Tame lakhelo bhav' : (q.source !== 'NSE_FUT' ? '\n⚠️ Cash bhav (Futures nathi)' : '');
   const ok = await askConfirmModal(client.id + ' - ' + client.name + '\n' + c.contract + '\n' + side + ' ' + qty + ' @ ₹' + Number(q.price).toFixed(2) + ' (Market)' + warn, 'Order Confirm');
   if (!ok) return;
   if (p === 'mb') v2CloseModal();
@@ -6225,7 +6251,6 @@ function v2MoreOpen() {
     if (b.style.display === 'none') return;
     items.push('<button onclick="v2MoreClose(); switchTab(\'' + t + '\')">' + escapeHtml(b.innerText) + '</button>');
   });
-  items.push('<button onclick="v2MoreClose(); syncFromGoogleSheet(true)">Refresh (sync)</button>');
   items.push('<button onclick="v2MoreClose(); logout()" style="color:#fca5a5;">Logout</button>');
   document.getElementById('v2MoreList').innerHTML = items.join('');
   document.getElementById('v2MoreSheet').style.display = 'block';
