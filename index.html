@@ -592,7 +592,7 @@
               <th>Realized P&L</th>
               <th>Open MTM</th>
               <th>Cash Paid/Rcvd</th>
-              <th>Net Balance</th>
+              <th>Net (Realized + Open)</th>
               <th>Open Carry-Fwd</th>
               <th>Action</th>
             </tr>
@@ -3161,8 +3161,9 @@
         const fifo = computeClientFIFO(c.id, selWeek);
         const pnlDisplay = (fifo.realizedPnL >= 0 ? '+₹' : '-₹') + Math.abs(fifo.realizedPnL).toFixed(2);
         const pnlClass = fifo.realizedPnL >= 0 ? 'green' : 'red';
-        const netDisplay = (fifo.netBalance >= 0 ? '+₹' : '-₹') + Math.abs(fifo.netBalance).toFixed(2);
-        const netClass = fifo.netBalance >= 0 ? 'green' : 'red';
+        const netAll = fifo.netBalance + fifo.unrealizedMtm;
+        const netDisplay = (netAll >= 0 ? '+₹' : '-₹') + Math.abs(netAll).toFixed(2) + (fifo.hasMissingCmp ? '*' : '');
+        const netClass = netAll >= 0 ? 'green' : 'red';
         const cashStr = `P:${fifo.cashPaidToClient.toFixed(0)} / R:${fifo.cashReceivedFromClient.toFixed(0)}`;
 
         const openParts = [];
@@ -6195,12 +6196,25 @@ function v2SummaryHtml(open, label) {
     if (m >= 0) { pc++; ps += m; } else { lc++; ls += m; }
     if (m < 0 && (!worst || m < worst.m)) worst = { m, c: p.contract };
   });
+  let rl = 0, cashAdj = 0;
+  try {
+    getVisibleClients().filter(c => !v2CF || c.id === v2CF).forEach(c => {
+      const f = computeClientFIFO(c.id);
+      rl += f.allTimeRealizedPnL;
+      cashAdj += f.cashAdjustment;
+    });
+  } catch (e) { }
+  const netTot = rl + cashAdj + total;
+  const netHtml = '<div class="row" style="margin-top:8px; border-top:1px solid var(--border); padding-top:6px;"><span>Realized <b class="' + v2Cls(rl) + '">' + v2Money(rl) + '</b>' +
+    (Math.abs(cashAdj) >= 0.5 ? ' · Cash <b class="' + v2Cls(cashAdj) + '">' + v2Money(cashAdj) + '</b>' : '') +
+    ' · Floating <b class="' + v2Cls(total) + '">' + v2Money(total) + '</b></span></div>' +
+    '<div class="row" style="margin-top:4px;"><span><b>Net (client ni sthiti)</b></span><span class="big ' + v2Cls(netTot) + '" style="font-size:20px; font-weight:800;">' + v2Money(netTot) + '</span></div>';
   return '<div class="sumcard"><div style="display:flex; justify-content:space-between; align-items:flex-start;">' +
     '<div><div style="font-size:26px; font-weight:800;">' + contracts.size + ' <span style="font-size:14px; color:var(--muted); font-weight:600;">Scripts</span></div>' +
     '<div class="sub" style="font-size:12px; color:var(--muted);">' + label + ' ' + open.length + ' · Buy ' + buy + ' · Sell ' + sell + '</div></div>' +
     '<div style="text-align:right;"><div style="font-size:11px; color:var(--muted);">Floating P/L</div><div class="big ' + v2Cls(total) + '">' + v2Money(total) + '</div></div></div>' +
     '<div class="row" style="margin-top:8px;"><span>Profit · ' + pc + ' <b class="green">' + v2Money(ps) + '</b></span><span>Loss · ' + lc + ' <b class="red">' + v2Money(ls) + '</b></span></div>' +
-    (worst ? '<div class="row" style="margin-top:4px;"><span>Worst · <b>' + escapeHtml(worst.c) + '</b> <b class="red">' + v2Money(worst.m) + '</b></span></div>' : '') + '</div>';
+    (worst ? '<div class="row" style="margin-top:4px;"><span>Worst · <b>' + escapeHtml(worst.c) + '</b> <b class="red">' + v2Money(worst.m) + '</b></span></div>' : '') + netHtml + '</div>';
 }
 
 function v2RenderNet() {
