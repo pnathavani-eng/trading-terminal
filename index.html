@@ -142,7 +142,43 @@
     }
     #v2AlertBar { display:none; background:#1c1917; border:1px solid #f59e0b; border-radius:8px; padding:8px; margin-bottom:12px; font-size:12px; }
     #v2Modal .modal-box { max-width:520px; text-align:left; max-height:90vh; overflow-y:auto; }
-  </style>
+  
+    /* ===== New mobile UX ===== */
+    .nav-tabs { display: none !important; }
+    body { padding-bottom: 84px; }
+    #bottomNav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9000; display: flex; background: #0b1220; border-top: 1px solid var(--border); padding: 6px 0 max(8px, env(safe-area-inset-bottom)); }
+    .bn-btn { flex: 1; background: none; border: 0; color: var(--muted); font-size: 11px; padding: 4px 0; display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; }
+    .bn-btn .bn-ic { font-size: 20px; line-height: 1; }
+    .bn-btn.active { color: #38bdf8; font-weight: 700; }
+    #v2MoreSheet { display: none; position: fixed; left: 0; right: 0; bottom: 0; top: 0; z-index: 9500; background: rgba(0,0,0,.55); }
+    #v2MoreSheet .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #0f172a; border-top: 1px solid var(--border); border-radius: 16px 16px 0 0; padding: 14px 14px 90px; }
+    #v2MoreSheet .sheet button { display: block; width: 100%; text-align: left; background: #1e293b; color: #e2e8f0; border: 1px solid var(--border); border-radius: 10px; padding: 13px 14px; margin-top: 8px; font-size: 14px; }
+    .v2cf { margin: 0 0 8px; }
+    .v2cf select { width: 100%; }
+    .dcard { background: #0f172a; border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+    .dcard .r1 { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+    .dcard .ttl { font-weight: 700; font-size: 14px; }
+    .dcard .sub { font-size: 11px; color: var(--muted); margin-top: 2px; white-space: normal; }
+    .dcard .pl { font-weight: 800; font-size: 16px; white-space: nowrap; text-align: right; }
+    .dcard .acts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 8px; font-size: 11px; font-weight: 700; }
+    .pill.buy { background: #0c4a6e; color: #7dd3fc; }
+    .pill.sell { background: #7f1d1d; color: #fca5a5; }
+    .sumcard { background: #111a2e; border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin: 0 0 10px; }
+    .sumcard .big { font-size: 24px; font-weight: 800; text-align: right; }
+    .sumcard .row { display: flex; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+    .qrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 4px; border-bottom: 1px solid var(--border); cursor: pointer; }
+    .qrow.open { background: #131c31; }
+    .qrow .qn { font-weight: 800; font-size: 14px; }
+    .qrow .qs { font-size: 10px; color: var(--muted); margin-top: 2px; }
+    .qpx { display: flex; gap: 6px; }
+    .qb { min-width: 84px; border: 0; border-radius: 8px; padding: 6px 8px; font-weight: 800; font-size: 14px; text-align: center; cursor: pointer; }
+    .qb small { display: block; font-size: 9px; font-weight: 600; opacity: .85; }
+    .qb.sell { background: #7f1d1d; color: #fecaca; }
+    .qb.buy { background: #0c4a6e; color: #bae6fd; }
+    .selall { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .selall input { width: auto; padding: 0; }
+</style>
 </head>
 <body>
 
@@ -344,6 +380,16 @@
   </div>
 
 
+
+  <div id="bottomNav">
+    <button class="bn-btn" data-bn="watchTab" onclick="switchTab('watchTab')"><span class="bn-ic">&#8645;</span>Quotes</button>
+    <button class="bn-btn" data-bn="terminalTab" onclick="switchTab('terminalTab')"><span class="bn-ic">&#9636;</span>Deals</button>
+    <button class="bn-btn" data-bn="netTab" onclick="switchTab('netTab')"><span class="bn-ic">&#9684;</span>Net Deals</button>
+    <button class="bn-btn" data-bn="tradeBookTab" onclick="switchTab('tradeBookTab')"><span class="bn-ic">&#8634;</span>History</button>
+    <button class="bn-btn" data-bn="more" onclick="v2MoreOpen()"><span class="bn-ic">&#9776;</span>More</button>
+  </div>
+  <div id="v2MoreSheet" onclick="v2MoreClose()"><div class="sheet" onclick="event.stopPropagation()"><div style="font-weight:700; color:#38bdf8;">More</div><div id="v2MoreList"></div></div></div>
+
   <div id="v2AlertBar"></div>
 
   <div id="retentionAlertBanner" style="display:none; background:#451a03; border:1px solid #f59e0b; color:#fde68a; padding:10px 12px; border-radius:8px; margin-bottom:12px; font-size:12px;">
@@ -356,7 +402,9 @@
 
   <!-- TAB 1: Terminal -->
   <div id="terminalTab" class="tab-content">
-    <div class="card">
+    <div class="v2cf"><select class="v2CfSel" onchange="v2CfSet(this.value)"></select></div>
+    <div id="v2DealSum"></div>
+    <div class="card" style="display:none;">
       <div class="card-title">
         <span>New Order (F&O Entry)</span>
         <small id="lotHint" style="color:var(--muted); font-weight:normal;">Ref Lot: 250 (Any qty allowed)</small>
@@ -407,12 +455,19 @@
         <span>Open Positions (Net) <small id="v2PosTotal" style="margin-left:6px;"></small></span>
         <button class="btn-cancel" id="v2SqBtn" onclick="v2SquareSelected()">Square-off Selected (0)</button>
       </div>
-      <div class="table-wrap"><table><thead><tr><th><input type="checkbox" style="width:auto; padding:0;" onchange="v2SelectAll(this.checked)"></th><th>Client</th><th>Contract / Held</th><th>Side Qty</th><th>Avg</th><th>CMP · H/L</th><th>MTM</th><th>Action</th></tr></thead><tbody id="v2PosBody"></tbody></table></div>
+      <label class="selall"><input type="checkbox" onchange="v2SelectAll(this.checked)"> Badha select karo</label><div id="v2PosBody"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>Order Book</span>
+        <select id="v2OrdFilter" style="width:auto;" onchange="v2RenderOrders()"><option value="ACTIVE">Active</option><option value="ALL">All</option><option value="EXECUTED">Executed</option><option value="CANCELLED">Cancelled</option><option value="EXPIRED">Expired</option></select>
+      </div>
+      <div id="v2OrdBody"></div>
     </div>
 
     <div class="card">
       <div class="card-title">
-        <span>Trade Entries <small id="activeMtmTotal" style="margin-left:6px;"></small></span>
+        <span>Trade Entries (Edit / Delete) <small id="activeMtmTotal" style="margin-left:6px;"></small></span>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button class="btn-mini" style="padding:5px 9px;" onclick="refreshAllOpenPrices()">Refresh CMP</button>
           <button class="btn-edit" onclick="syncFromGoogleSheet(true)" style="margin:0;">Refresh Sheet</button>
@@ -429,54 +484,40 @@
           <input type="text" id="filterTradeQuery" placeholder="Filter client / stock..." oninput="renderTrades()">
         </div>
       </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Client</th>
-              <th>Contract & Timestamp</th>
-              <th>Side</th>
-              <th>Qty</th>
-              <th>Net Rate</th>
-              <th>CMP</th>
-              <th>Live MTM</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody id="tradesBody"></tbody>
-        </table>
-      </div>
+      <div id="tradesBody"></div>
     </div>
   </div>
 
   <!-- V2 TAB: Orders -->
   <div id="ordersTab" class="tab-content" style="display:none;">
     <div style="font-size:11px; color:var(--muted); margin-bottom:8px;">Naya Limit/SL order Watchlist ma script par click karine, athva Trading Terminal ma "Limit / Stop-loss Order" thi muko.</div>
-    <div class="card">
-      <div class="card-title"><span>Order Book</span>
-        <select id="v2OrdFilter" style="width:auto;" onchange="v2RenderOrders()"><option value="ACTIVE">Active</option><option value="ALL">All</option><option value="EXECUTED">Executed</option><option value="CANCELLED">Cancelled</option><option value="EXPIRED">Expired</option></select>
-      </div>
-      <div class="table-wrap"><table><thead><tr><th>Time</th><th>Client</th><th>Contract</th><th>Side / Price</th><th>Status</th><th>Note</th><th>Action</th></tr></thead><tbody id="v2OrdBody"></tbody></table></div>
-    </div>
+
   </div>
 
   <!-- V2 TAB: Watchlist -->
   <div id="watchTab" class="tab-content" style="display:none;">
     <div class="card">
-      <div class="card-title"><span>Watchlist</span><button class="btn-mini" onclick="v2WatchRefresh()">Refresh</button></div>
+      <div class="card-title"><span>Quotes <small id="v2WatchExpLbl" style="font-weight:normal; color:var(--muted);"></small></span><button class="btn-mini" onclick="v2WatchRefresh()">Refresh</button></div>
       <div class="search-container" style="margin-bottom:8px;">
         <input type="text" id="v2WatchInput" placeholder="Script shodho (2 akshar lakho, e.g. TC)" autocomplete="off" oninput="v2WatchSuggest()">
         <div id="v2WatchSug" class="search-results"></div>
       </div>
-      <div class="table-wrap"><table style="min-width:100%;"><thead><tr><th>Script</th><th>LTP <span id="v2WatchExpLbl" style="font-weight:normal;"></span></th><th>Chg%</th></tr></thead><tbody id="v2WatchBody"></tbody></table></div>
+      <div id="v2WatchBody"></div>
       <div style="font-size:10px; color:var(--muted); margin-top:6px;">Script par click karo: Buy/Sell/Limit/SL tya j khule. Bhav server par ~2 minute e update thay chhe.</div>
     </div>
+  </div>
+
+  <!-- V2 TAB: Net Deals -->
+  <div id="netTab" class="tab-content" style="display:none;">
+    <div class="v2cf"><select class="v2CfSel" onchange="v2CfSet(this.value)"></select></div>
+    <div id="v2NetSum"></div>
+    <div id="v2NetList"></div>
   </div>
 
   <!-- V2 TAB: Trade Book -->
   <div id="tradeBookTab" class="tab-content" style="display:none;">
     <div class="card">
-      <div class="card-title"><span>Trade Book (Band thayela sauda)</span><button class="btn-mini" onclick="v2TbCsv()">CSV</button></div>
+      <div class="card-title"><span>History - Band thayela sauda</span><button class="btn-mini" onclick="v2TbCsv()">CSV</button></div>
       <div class="form-grid" style="margin-bottom:8px;">
         <div><select id="v2TbPeriod" onchange="v2RenderTradeBook()"><option value="TODAY">Aaj</option><option value="WEEK" selected>Aa week</option><option value="LASTWEEK">Gaya week</option><option value="MONTH">Aa mahino</option><option value="ALL">Badhu</option></select></div>
         <div><select id="v2TbClient" onchange="v2RenderTradeBook()"><option value="ALL">All Clients</option></select></div>
@@ -1492,7 +1533,7 @@
                 contractPrices[k] = p;
                 priceSources[k] = src;
                 const eo = (entry && typeof entry === 'object') ? entry : {};
-                contractPriceMeta[k] = { price: p, source: src, updatedAtMs: ts, high: Number(eo.high) || 0, low: Number(eo.low) || 0, open: Number(eo.open) || 0, prev: Number(eo.prev) || 0, hlAtMs: Number(eo.hlAtMs) || 0, finalPrice: Number(eo.finalPrice) || 0 };
+                contractPriceMeta[k] = { price: p, source: src, updatedAtMs: ts, high: Number(eo.high) || 0, low: Number(eo.low) || 0, open: Number(eo.open) || 0, prev: Number(eo.prev) || 0, bid: Number(eo.bid) || 0, ask: Number(eo.ask) || 0, hlAtMs: Number(eo.hlAtMs) || 0, finalPrice: Number(eo.finalPrice) || 0 };
               }
             }
             safeSetLS('app_contract_prices_v1', JSON.stringify(contractPrices));
@@ -1787,7 +1828,7 @@
           price: p, source: src, updatedAtMs: ts,
           high: hl ? (Number(hl.high) || 0) : (old.high || 0), low: hl ? (Number(hl.low) || 0) : (old.low || 0),
           open: hl ? (Number(hl.open) || 0) : (old.open || 0), prev: hl ? (Number(hl.prev) || 0) : (old.prev || 0),
-          hlAtMs: hl ? (Number(hl.atMs) || ts) : (old.hlAtMs || 0), finalPrice: old.finalPrice || 0
+          hlAtMs: hl ? (Number(hl.atMs) || ts) : (old.hlAtMs || 0), finalPrice: old.finalPrice || 0, bid: old.bid || 0, ask: old.ask || 0
         };
         safeSetLS('app_contract_prices_v1', JSON.stringify(contractPrices));
         safeSetLS('app_contract_price_meta_v1', JSON.stringify(contractPriceMeta));
@@ -2817,6 +2858,7 @@
       if (brFilter && brFilter !== 'ALL') {
         visibleTrades = visibleTrades.filter(t => normalizeBranch(t.branch) === brFilter);
       }
+      if (typeof v2CF === 'string' && v2CF) visibleTrades = visibleTrades.filter(t => t.clientId === v2CF);
       if (qFilter) {
         visibleTrades = visibleTrades.filter(t =>
           t.clientId.toUpperCase().includes(qFilter) ||
@@ -2828,7 +2870,7 @@
       const totalMtmEl = document.getElementById('activeMtmTotal');
       if (visibleTrades.length === 0) {
         if (totalMtmEl) totalMtmEl.innerHTML = '';
-        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color:var(--muted); padding:14px;">No active trades placed.</td></tr>`;
+        tbody.innerHTML = `<div style="text-align:center; color:var(--muted); padding:14px;">No active trades placed.</div>`;
         return;
       }
 
@@ -2855,24 +2897,23 @@
         let actionBtn = '';
         if (isAdmin) {
           actionBtn = isPendingCancel
-            ? `<button class="btn-edit" data-act="edit-trade" data-id="${escapeHtml(t.id)}">Edit</button><button class="btn-cancel" data-act="del-trade" data-id="${escapeHtml(t.id)}">Approve Del</button> <button class="btn-edit" data-act="keep-trade" data-id="${escapeHtml(t.id)}">Keep</button>`
-            : `<button class="btn-edit" data-act="edit-trade" data-id="${escapeHtml(t.id)}">Edit</button><button class="btn-cancel" data-act="del-trade" data-id="${escapeHtml(t.id)}">Delete</button>`;
+            ? `<button class="btn-edit" data-act="edit-trade" data-id="${escapeHtml(t.id)}">Edit (bhav / qty)</button><button class="btn-cancel" data-act="del-trade" data-id="${escapeHtml(t.id)}">Approve Del</button> <button class="btn-edit" data-act="keep-trade" data-id="${escapeHtml(t.id)}">Keep</button>`
+            : `<button class="btn-edit" data-act="edit-trade" data-id="${escapeHtml(t.id)}">Edit (bhav / qty)</button><button class="btn-cancel" data-act="del-trade" data-id="${escapeHtml(t.id)}">Delete</button>`;
         } else {
           actionBtn = isPendingCancel
             ? `<span class="amber" style="font-size:11px;">Delete Pending</span>`
             : `<button class="btn-req" data-act="req-del" data-id="${escapeHtml(t.id)}">Request Delete</button>`;
         }
 
-        return `<tr>
-          <td><b>${escapeHtml(t.clientId)}</b> - ${escapeHtml(t.clientName)} <span class="branch-pill">${escapeHtml(normalizeBranch(t.branch).toUpperCase())}</span>${isPendingCancel ? '<span class="amber" style="font-size:10px; display:block;">DELETE REQUESTED</span>' : ''}${reasonNote}</td>
-          <td><b>${escapeHtml(t.contract)}</b><span class="timestamp-text">${escapeHtml(t.timestamp)}</span></td>
-          <td class="${t.action==='BUY'?'green':'red'}">${escapeHtml(t.action)}</td>
-          <td>${t.qty}</td>
-          <td><b>₹${Number(t.netRate).toFixed(2)}</b></td>
-          <td>${cmpCellHtml}</td>
-          <td>${mtmHtml}</td>
-          <td>${actionBtn}</td>
-        </tr>`;
+        const baseP = Number(t.basePrice) > 0 ? Number(t.basePrice) : Number(t.netRate);
+        const netNote = (isAdmin && Math.abs(Number(t.netRate) - baseP) > 0.004) ? ` <span class="sub">(brokerage sahit ₹${Number(t.netRate).toFixed(2)})</span>` : '';
+        return `<div class="dcard"${isPendingCancel ? ' style="border-color:#d97706;"' : ''}>
+          <div class="r1"><div><div class="ttl">${escapeHtml(t.contract)}</div><div class="sub"><b>${escapeHtml(t.clientId)}</b> - ${escapeHtml(t.clientName)} · ${escapeHtml(normalizeBranch(t.branch).toUpperCase())}</div></div><div class="pl">${mtmHtml}</div></div>
+          <div style="margin-top:6px; font-size:13px;"><span class="pill ${t.action === 'BUY' ? 'buy' : 'sell'}">${escapeHtml(t.action)} ${t.qty}</span> &nbsp;Bhav <b>₹${baseP.toFixed(2)}</b>${netNote}</div>
+          <div class="sub">${escapeHtml(t.timestamp)} · CMP ${cmpCellHtml}</div>
+          ${isPendingCancel ? '<div class="amber" style="font-size:11px; margin-top:4px;">DELETE REQUEST</div>' : ''}${reasonNote}
+          <div class="acts">${actionBtn}</div>
+        </div>`;
       }).join('');
 
       const bannerEl = document.getElementById('pendingCancelBanner');
@@ -4405,6 +4446,8 @@
 <script>
 
 // ================= V2: Orders / Watchlist / Limits / Trade Book / Expiry settle =================
+let v2CF = '';
+let v2CfSig = '';
 let v2Orders = [];
 let v2Approvals = [];
 let v2Watch = [];
@@ -4438,6 +4481,7 @@ function v2SaveLS() {
 }
 
 function v2Reset() {
+  v2CF = ''; v2CfSig = '';
   v2Orders = []; v2Approvals = []; v2Watch = []; v2Seen = new Set(); v2Dismissed = new Set(); v2Resub = {}; v2Sel = new Set();
   ['app_v2_orders', 'app_v2_approvals', 'app_v2_watch', 'app_v2_seen', 'app_v2_dismissed', 'app_v2_resub'].forEach(k => { try { localStorage.removeItem(k); } catch {} });
 }
@@ -4786,17 +4830,20 @@ function v2RenderPositions() {
   const brFilter = document.getElementById('filterTradeBranch') ? document.getElementById('filterTradeBranch').value : 'ALL';
   const qFilter = (document.getElementById('filterTradeQuery') ? document.getElementById('filterTradeQuery').value : '').trim().toUpperCase();
   let open = v2Fifo().open;
+  if (v2CF) open = open.filter(p => p.clientId === v2CF);
   if (brFilter && brFilter !== 'ALL') open = open.filter(p => normalizeBranch(p.branch) === brFilter);
   if (qFilter) open = open.filter(p => p.clientId.toUpperCase().includes(qFilter) || String(p.clientName).toUpperCase().includes(qFilter) || p.contract.toUpperCase().includes(qFilter));
   open.sort((a, b) => a.sinceMs - b.sinceMs);
   const keys = new Set(open.map(p => p.key));
   Array.from(v2Sel).forEach(k => { if (!keys.has(k)) v2Sel.delete(k); });
+  const sum = document.getElementById('v2DealSum');
+  if (sum) sum.innerHTML = v2SummaryHtml(open, 'Positions');
 
   const totEl = document.getElementById('v2PosTotal');
   const btn = document.getElementById('v2SqBtn');
   if (btn) btn.innerText = 'Square-off Selected (' + v2Sel.size + ')';
   if (open.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--muted); padding:14px;">Koi khuli position nathi.</td></tr>';
+    tbody.innerHTML = '<div style="text-align:center; color:var(--muted); padding:14px;">Koi khuli position nathi.</div>';
     if (totEl) totEl.innerHTML = '';
     return;
   }
@@ -4804,27 +4851,24 @@ function v2RenderPositions() {
   const now = Date.now();
   tbody.innerHTML = open.map(p => {
     const info = getCmpInfo(p.contract);
-    let cmpCell = '<span class="red">CMP nathi</span>';
+    let cmpTxt = '<span class="red">CMP nathi</span>';
     let mtmCell = '<span style="color:var(--muted);">-</span>';
     if (!info.missing) {
       const cmp = info.price;
       const mtm = p.side === 'BUY' ? (cmp - p.avg) * p.qty : (p.avg - cmp) * p.qty;
       const pct = (p.avg * p.qty) > 0 ? (mtm / (p.avg * p.qty)) * 100 : 0;
       total += mtm;
-      cmpCell = '₹' + cmp.toFixed(2) + ' ' + renderCmpBadge(info);
-      mtmCell = '<span class="' + v2Cls(mtm) + '">' + v2Money(mtm) + '</span><span class="timestamp-text ' + v2Cls(mtm) + '">' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%</span>';
+      cmpTxt = '₹' + cmp.toFixed(2) + ' ' + renderCmpBadge(info);
+      mtmCell = '<span class="' + v2Cls(mtm) + '">' + v2Money(mtm) + '</span><div class="sub ' + v2Cls(mtm) + '">' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%</div>';
     } else { miss++; }
     const k = escapeHtml(p.key);
-    return '<tr>' +
-      '<td><input type="checkbox" style="width:auto; padding:0;" ' + (v2Sel.has(p.key) ? 'checked' : '') + ' data-key="' + k + '" onchange="v2TogglePos(this.dataset.key, this.checked)"></td>' +
-      '<td><b>' + escapeHtml(p.clientId) + '</b> - ' + escapeHtml(p.clientName) + ' <span class="branch-pill">' + escapeHtml(normalizeBranch(p.branch).toUpperCase()) + '</span></td>' +
-      '<td><b>' + escapeHtml(p.contract) + '</b><span class="timestamp-text">Since ' + v2FmtMs(p.sinceMs) + ' · held <b>' + v2Dur(now - p.sinceMs) + '</b></span></td>' +
-      '<td class="' + (p.side === 'BUY' ? 'green' : 'red') + '">' + p.side + ' ' + p.qty + '</td>' +
-      '<td>₹' + p.avg.toFixed(2) + '</td>' +
-      '<td>' + cmpCell + '<span class="timestamp-text">' + v2HlHtml(p.contract) + '</span></td>' +
-      '<td>' + mtmCell + '</td>' +
-      '<td><button class="btn-edit" data-key="' + k + '" onclick="v2StopLoss(this.dataset.key)">SL</button><button class="btn-cancel" data-key="' + k + '" onclick="v2SquareOne(this.dataset.key)">Sq-off</button></td>' +
-      '</tr>';
+    return '<div class="dcard"><div class="r1"><div style="display:flex; gap:8px; align-items:flex-start;">' +
+      '<input type="checkbox" style="width:auto; padding:0; margin-top:3px;" ' + (v2Sel.has(p.key) ? 'checked' : '') + ' data-key="' + k + '" onchange="v2TogglePos(this.dataset.key, this.checked)">' +
+      '<div><div class="ttl">' + escapeHtml(p.contract) + '</div><div class="sub"><b>' + escapeHtml(p.clientId) + '</b> - ' + escapeHtml(p.clientName) + ' · ' + escapeHtml(normalizeBranch(p.branch).toUpperCase()) + '</div></div></div>' +
+      '<div class="pl">' + mtmCell + '</div></div>' +
+      '<div style="margin-top:6px; font-size:13px;"><span class="pill ' + (p.side === 'BUY' ? 'buy' : 'sell') + '">' + p.side + ' ' + p.qty + '</span> &nbsp;Avg ₹' + p.avg.toFixed(2) + ' &rarr; ' + cmpTxt + '</div>' +
+      '<div class="sub">' + v2HlHtml(p.contract) + ' · since ' + v2FmtMs(p.sinceMs) + ' · held <b>' + v2Dur(now - p.sinceMs) + '</b></div>' +
+      '<div class="acts"><button class="btn-edit" data-key="' + k + '" onclick="v2StopLoss(this.dataset.key)">Stop-loss</button><button class="btn-cancel" data-key="' + k + '" onclick="v2SquareOne(this.dataset.key)">Square-off</button></div></div>';
   }).join('');
   if (totEl) {
     totEl.innerHTML = '(MTM: <span class="' + v2Cls(total) + '">' + v2Money(total) + '</span>' + (miss > 0 ? ' <span class="amber" style="font-size:11px;">(' + miss + ' CMP vagar)</span>' : '') + ')';
@@ -5023,11 +5067,12 @@ function v2RenderOrders() {
   if (!tbody) return;
   const f = document.getElementById('v2OrdFilter').value;
   let list = v2Orders.slice().sort((a, b) => String(b.placedAtIso).localeCompare(String(a.placedAtIso)));
+  if (v2CF) list = list.filter(o => o.clientId === v2CF);
   if (f === 'ACTIVE') list = list.filter(o => o.status === 'PENDING' || o.status === 'TRIGGERED');
   else if (f !== 'ALL') list = list.filter(o => o.status === f);
   list = list.slice(0, 150);
   if (list.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--muted); padding:14px;">Koi order nathi.</td></tr>';
+    tbody.innerHTML = '<div style="text-align:center; color:var(--muted); padding:14px;">Koi order nathi.</div>';
     return;
   }
   tbody.innerHTML = list.map(o => {
@@ -5036,16 +5081,12 @@ function v2RenderOrders() {
     if (o.status === 'PENDING') act = '<button class="btn-cancel" onclick="v2CancelOrder(\'' + id + '\')">Cancel</button>';
     else if (o.status === 'TRIGGERED') act = '<button class="btn-share" onclick="v2ConfirmTriggered(\'' + id + '\')">Confirm</button> <button class="btn-cancel" onclick="v2CancelOrder(\'' + id + '\')">Cancel</button>';
     else if (o.status === 'EXPIRED' && o.triggeredAtIso && !o.tradeId) act = '<button class="btn-share" onclick="v2Reentry(\'' + id + '\')">એ જ ભાવે ફરી Entry</button>';
-    const touch = o.triggeredAt ? '<span class="timestamp-text">Touch: ' + escapeHtml(o.triggeredAt) + '</span>' : '';
-    const exec = o.status === 'EXECUTED' ? '<span class="timestamp-text">Done: ' + escapeHtml(o.executedAt || '') + (o.tradeId ? ' · ' + escapeHtml(o.tradeId) : '') + '</span>' : '';
-    return '<tr>' +
-      '<td>' + escapeHtml(String(o.placedAt || '').slice(0, 5)) + '<span class="timestamp-text">' + escapeHtml(String(o.placedAt || '').slice(11)) + '</span></td>' +
-      '<td><b>' + escapeHtml(o.clientId) + '</b> - ' + escapeHtml(o.clientName) + '</td>' +
-      '<td><b>' + escapeHtml(o.contract) + '</b></td>' +
-      '<td class="' + (o.side === 'BUY' ? 'green' : 'red') + '">' + escapeHtml(o.side) + ' ' + o.qty + '<span class="timestamp-text">@ ₹' + Number(o.price).toFixed(2) + ' · ' + escapeHtml(o.kind) + (o.dir === 'UP' ? ' ↑' : ' ↓') + '</span></td>' +
-      '<td>' + v2StatusBadge(o.status) + touch + exec + '</td>' +
-      '<td style="white-space:normal; max-width:140px; color:var(--muted); font-size:10px;">' + escapeHtml(o.note && o.note !== '-' ? o.note : '') + '</td>' +
-      '<td>' + act + '</td></tr>';
+    const touch = o.triggeredAt ? '<div class="sub">Touch: ' + escapeHtml(o.triggeredAt) + '</div>' : '';
+    const exec = o.status === 'EXECUTED' ? '<div class="sub">Done: ' + escapeHtml(o.executedAt || '') + (o.tradeId ? ' · ' + escapeHtml(o.tradeId) : '') + '</div>' : '';
+    const note = (o.note && o.note !== '-') ? '<div class="sub">' + escapeHtml(o.note) + '</div>' : '';
+    return '<div class="dcard"><div class="r1"><div><div class="ttl">' + escapeHtml(o.contract) + '</div><div class="sub"><b>' + escapeHtml(o.clientId) + '</b> - ' + escapeHtml(o.clientName) + ' · ' + escapeHtml(String(o.placedAt || '')) + '</div></div><div>' + v2StatusBadge(o.status) + '</div></div>' +
+      '<div style="margin-top:6px; font-size:13px;"><span class="pill ' + (o.side === 'BUY' ? 'buy' : 'sell') + '">' + escapeHtml(o.side) + ' ' + o.qty + '</span> &nbsp;@ ₹' + Number(o.price).toFixed(2) + ' · ' + escapeHtml(o.kind) + (o.dir === 'UP' ? ' ↑' : ' ↓') + '</div>' +
+      touch + exec + note + (act ? '<div class="acts">' + act + '</div>' : '') + '</div>';
   }).join('');
 }
 
@@ -5330,6 +5371,7 @@ function v2OpenOrderForm(o) {
 // ---------- Watchlist ----------
 function v2WatchContract(sym) { return sym + ' ' + currentExp.monthCode + ' FUT'; }
 
+let v2WatchPre = null;
 function v2RenderWatch() {
   const tbody = document.getElementById('v2WatchBody');
   if (!tbody) return;
@@ -5340,46 +5382,64 @@ function v2RenderWatch() {
   const ex = document.getElementById('v2WatchBoxRow');
   if (ex && v2WatchOpen && ex.dataset.sym === v2WatchOpen) { keep = ex; keep.remove(); }
   if (v2Watch.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="3" style="text-align:center; color:var(--muted); padding:14px;">Watchlist khali chhe. Upar thi script shodho.</td></tr>';
+    tbody.innerHTML = '<div style="text-align:center; color:var(--muted); padding:14px;">Watchlist khali chhe. Upar thi script shodho.</div>';
     return;
   }
   tbody.innerHTML = v2Watch.map(sym => {
     const contract = v2WatchContract(sym);
     const info = getCmpInfo(contract);
     const meta = v2Meta(contract);
-    let ltp = '<span style="color:var(--muted);">-</span>';
-    let chg = '<span style="color:var(--muted);">-</span>';
+    let chg = '';
+    let sell = '-', buy = '-', ltpTxt = '<span style="color:var(--muted);">LTP -</span>';
     if (!info.missing) {
-      ltp = '<b>₹' + info.price.toFixed(2) + '</b> ' + renderCmpBadge(info);
+      ltpTxt = 'LTP ₹' + info.price.toFixed(2) + ' ' + renderCmpBadge(info);
+      const raw = contractPriceMeta[contract.toUpperCase()] || {};
+      const bid = Number(raw.bid) > 0 ? Number(raw.bid) : info.price;
+      const ask = Number(raw.ask) > 0 ? Number(raw.ask) : info.price;
+      sell = bid.toFixed(2); buy = ask.toFixed(2);
       if (meta && meta.prev > 0) {
         const pc = ((info.price - meta.prev) / meta.prev) * 100;
-        chg = '<span class="' + v2Cls(pc) + '">' + (pc >= 0 ? '+' : '') + pc.toFixed(2) + '%</span>';
+        chg = '<span class="' + v2Cls(pc) + '" style="font-size:12px; font-weight:700;">' + (pc >= 0 ? '▲ +' : '▼ ') + pc.toFixed(2) + '%</span>';
       }
     }
     const s = escapeHtml(sym);
     const open = v2WatchOpen === sym;
-    return '<tr id="v2wr_' + s + '" style="cursor:pointer;' + (open ? ' background:#131c31;' : '') + '" onclick="v2WatchToggle(\'' + s + '\')"><td><b>' + (open ? '▾ ' : '▸ ') + s + '</b></td><td>' + ltp + '</td><td>' + chg + '</td></tr>';
+    const hl = (meta && meta.high > 0 && meta.low > 0) ? ' · L ' + Number(meta.low).toFixed(2) + ' H ' + Number(meta.high).toFixed(2) : '';
+    return '<div class="qrow' + (open ? ' open' : '') + '" id="v2wr_' + s + '" onclick="v2WatchToggle(\'' + s + '\')">' +
+      '<div><div class="qn">' + s + ' ' + chg + '</div><div class="qs">' + ltpTxt + hl + '</div></div>' +
+      '<div class="qpx"><button class="qb sell" onclick="event.stopPropagation(); v2WatchQuick(\'' + s + '\',\'SELL\')"><small>SELL</small>' + sell + '</button>' +
+      '<button class="qb buy" onclick="event.stopPropagation(); v2WatchQuick(\'' + s + '\',\'BUY\')"><small>BUY</small>' + buy + '</button></div></div>';
   }).join('');
   if (v2WatchOpen) {
     const row = document.getElementById('v2wr_' + v2WatchOpen);
     if (row) {
       if (!keep) {
-        keep = document.createElement('tr');
+        keep = document.createElement('div');
         keep.id = 'v2WatchBoxRow';
         keep.dataset.sym = v2WatchOpen;
-        const td = document.createElement('td');
-        td.colSpan = 3;
-        td.style.whiteSpace = 'normal';
-        td.innerHTML = v2BoxHtml('wb', { sym: v2WatchOpen, exp: 'CURRENT', type: 'MKT', clientId: (document.getElementById('clientSelect') || {}).value || '', qty: 0, canRemove: true });
-        keep.appendChild(td);
+        keep.innerHTML = v2BoxHtml('wb', { sym: v2WatchOpen, exp: 'CURRENT', type: 'MKT', clientId: (document.getElementById('clientSelect') || {}).value || '', qty: 0, canRemove: true });
       }
       row.insertAdjacentElement('afterend', keep);
       v2BoxUpdate('wb');
+      if (v2WatchPre) {
+        const b2 = keep.querySelector(v2WatchPre === 'BUY' ? '.btn-buy' : '.btn-sell');
+        if (b2) b2.style.outline = '3px solid #fff';
+      }
     }
   }
 }
 
+function v2WatchQuick(sym, side) {
+  const ex = document.getElementById('v2WatchBoxRow');
+  if (ex) ex.remove();
+  v2WatchOpen = sym;
+  v2WatchPre = side;
+  v2RenderWatch();
+  v2BoxQuote('wb');
+}
+
 function v2WatchToggle(sym) {
+  v2WatchPre = null;
   const ex = document.getElementById('v2WatchBoxRow');
   if (ex) ex.remove();
   v2WatchOpen = (v2WatchOpen === sym) ? null : sym;
@@ -5585,9 +5645,11 @@ function renderV2() {
   if (kc) kc.style.display = currentSession.role === 'admin' ? 'block' : 'none';
   if (currentSession.role === 'admin' && Date.now() - v2KotakChk > 600000) { v2KotakChk = Date.now(); v2KotakStatus(); }
   v2UpdateHlLine();
+  v2CfPopulate();
   v2RenderPositions();
   v2RenderAlerts();
-  if (vis('ordersTab')) v2RenderOrders();
+  if (vis('terminalTab')) v2RenderOrders();
+  if (vis('netTab')) v2RenderNet();
   if (vis('watchTab')) v2RenderWatch();
   if (vis('tradeBookTab')) v2RenderTradeBook();
 }
@@ -6071,6 +6133,104 @@ async function v2RestoreSession() {
   }
 }
 window.addEventListener('load', () => { v2RestoreSession(); });
+
+// ---------- New UX: client filter, summary, Net Deals, bottom nav ----------
+function v2CfPopulate() {
+  const list = getVisibleClients();
+  const sig = list.map(c => c.id + ':' + c.name).join('|');
+  if (sig === v2CfSig) return;
+  v2CfSig = sig;
+  const opts = '<option value="">All clients</option>' + list.map(c => '<option value="' + escapeHtml(c.id) + '">' + escapeHtml(c.id) + ' - ' + escapeHtml(c.name) + '</option>').join('');
+  document.querySelectorAll('.v2CfSel').forEach(sel => { sel.innerHTML = opts; sel.value = v2CF; if (sel.value !== v2CF) sel.value = ''; });
+}
+function v2CfSet(v) {
+  v2CF = v || '';
+  document.querySelectorAll('.v2CfSel').forEach(sel => { sel.value = v2CF; });
+  const tb = document.getElementById('v2TbClient');
+  if (tb) { tb.value = v2CF || 'ALL'; if (tb.value !== (v2CF || 'ALL')) tb.value = 'ALL'; }
+  renderAll();
+}
+
+function v2PosMtm(p) {
+  const info = getCmpInfo(p.contract);
+  if (info.missing) return null;
+  return p.side === 'BUY' ? (info.price - p.avg) * p.qty : (p.avg - info.price) * p.qty;
+}
+
+function v2SummaryHtml(open, label) {
+  let buy = 0, sell = 0, pc = 0, lc = 0, ps = 0, ls = 0, total = 0, worst = null;
+  const contracts = new Set();
+  open.forEach(p => {
+    contracts.add(p.contract);
+    if (p.side === 'BUY') buy++; else sell++;
+    const m = v2PosMtm(p);
+    if (m === null) return;
+    total += m;
+    if (m >= 0) { pc++; ps += m; } else { lc++; ls += m; }
+    if (m < 0 && (!worst || m < worst.m)) worst = { m, c: p.contract };
+  });
+  return '<div class="sumcard"><div style="display:flex; justify-content:space-between; align-items:flex-start;">' +
+    '<div><div style="font-size:26px; font-weight:800;">' + contracts.size + ' <span style="font-size:14px; color:var(--muted); font-weight:600;">Scripts</span></div>' +
+    '<div class="sub" style="font-size:12px; color:var(--muted);">' + label + ' ' + open.length + ' · Buy ' + buy + ' · Sell ' + sell + '</div></div>' +
+    '<div style="text-align:right;"><div style="font-size:11px; color:var(--muted);">Floating P/L</div><div class="big ' + v2Cls(total) + '">' + v2Money(total) + '</div></div></div>' +
+    '<div class="row" style="margin-top:8px;"><span>Profit · ' + pc + ' <b class="green">' + v2Money(ps) + '</b></span><span>Loss · ' + lc + ' <b class="red">' + v2Money(ls) + '</b></span></div>' +
+    (worst ? '<div class="row" style="margin-top:4px;"><span>Worst · <b>' + escapeHtml(worst.c) + '</b> <b class="red">' + v2Money(worst.m) + '</b></span></div>' : '') + '</div>';
+}
+
+function v2RenderNet() {
+  const list = document.getElementById('v2NetList');
+  const sum = document.getElementById('v2NetSum');
+  if (!list || !sum) return;
+  let open = v2Fifo().open;
+  if (v2CF) open = open.filter(p => p.clientId === v2CF);
+  sum.innerHTML = v2SummaryHtml(open, 'Positions');
+  if (open.length === 0) { list.innerHTML = '<div style="text-align:center; color:var(--muted); padding:14px;">Koi khuli position nathi.</div>'; return; }
+  const g = {};
+  open.forEach(p => {
+    if (!g[p.contract]) g[p.contract] = { contract: p.contract, buyQ: 0, sellQ: 0, buyV: 0, sellV: 0, pl: 0, miss: 0, rows: [] };
+    const x = g[p.contract];
+    if (p.side === 'BUY') { x.buyQ += p.qty; x.buyV += p.qty * p.avg; } else { x.sellQ += p.qty; x.sellV += p.qty * p.avg; }
+    const m = v2PosMtm(p);
+    if (m === null) x.miss++; else x.pl += m;
+    x.rows.push({ p, m });
+  });
+  list.innerHTML = Object.values(g).sort((a, b) => a.pl - b.pl).map(x => {
+    const info = getCmpInfo(x.contract);
+    const cmp = info.missing ? '<span class="red">CMP nathi</span>' : '₹' + info.price.toFixed(2);
+    const side = (x.buyQ > 0 ? '<span class="pill buy">Buy ' + x.buyQ + '</span> ' : '') + (x.sellQ > 0 ? '<span class="pill sell">Sell ' + x.sellQ + '</span>' : '');
+    const avgTxt = (x.buyQ > 0 && x.sellQ === 0) ? 'Avg ₹' + (x.buyV / x.buyQ).toFixed(2) : (x.sellQ > 0 && x.buyQ === 0) ? 'Avg ₹' + (x.sellV / x.sellQ).toFixed(2) : 'Net ' + (x.buyQ - x.sellQ);
+    const det = x.rows.map(r => '<div class="sub" style="display:flex; justify-content:space-between;"><span><b>' + escapeHtml(r.p.clientId) + '</b> ' + escapeHtml(r.p.clientName) + ' · ' + r.p.side + ' ' + r.p.qty + ' @ ₹' + r.p.avg.toFixed(2) + '</span><span class="' + (r.m === null ? '' : v2Cls(r.m)) + '">' + (r.m === null ? '-' : v2Money(r.m)) + '</span></div>').join('');
+    return '<details class="dcard"><summary style="list-style:none; cursor:pointer;"><div class="r1"><div><div class="ttl">' + escapeHtml(x.contract) + '</div><div style="margin-top:4px;">' + side + ' <span class="sub">' + avgTxt + ' &rarr; ' + cmp + ' · ' + x.rows.length + ' client</span></div></div>' +
+      '<div class="pl ' + v2Cls(x.pl) + '">' + v2Money(x.pl) + '</div></div></summary><div style="margin-top:8px; border-top:1px solid var(--border); padding-top:6px;">' + det + '</div></details>';
+  }).join('');
+}
+
+function v2NavSync(id) {
+  const main = ['watchTab', 'terminalTab', 'netTab', 'tradeBookTab'];
+  document.querySelectorAll('.bn-btn').forEach(b => {
+    const d = b.dataset.bn;
+    b.classList.toggle('active', d === id || (d === 'more' && !main.includes(id)));
+  });
+}
+const _v2SwitchTab0 = switchTab;
+switchTab = function (id) { _v2SwitchTab0(id); v2NavSync(id); window.scrollTo(0, 0); };
+const _v2ForceDefault0 = forceSwitchToDefaultTab;
+forceSwitchToDefaultTab = function () { _v2ForceDefault0(); switchTab('watchTab'); };
+
+function v2MoreOpen() {
+  const items = [];
+  document.querySelectorAll('.nav-tabs .tab-btn').forEach(b => {
+    const t = b.dataset.tab;
+    if (['terminalTab', 'watchTab', 'netTab', 'tradeBookTab', 'ordersTab'].includes(t)) return;
+    if (b.style.display === 'none') return;
+    items.push('<button onclick="v2MoreClose(); switchTab(\'' + t + '\')">' + escapeHtml(b.innerText) + '</button>');
+  });
+  items.push('<button onclick="v2MoreClose(); syncFromGoogleSheet(true)">Refresh (sync)</button>');
+  items.push('<button onclick="v2MoreClose(); logout()" style="color:#fca5a5;">Logout</button>');
+  document.getElementById('v2MoreList').innerHTML = items.join('');
+  document.getElementById('v2MoreSheet').style.display = 'block';
+}
+function v2MoreClose() { document.getElementById('v2MoreSheet').style.display = 'none'; }
 </script>
 </body>
 </html>
